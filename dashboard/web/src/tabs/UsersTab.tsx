@@ -340,7 +340,6 @@ function Roster({
           onChange={(e) => setQ(e.target.value.trim())}
           aria-label="find a user"
         />
-        <span className="nm">click a user for their portrait</span>
       </div>
       {sorted.length ? (
         <div className="scroller vscroll">
@@ -1154,9 +1153,12 @@ function Portrait({
       : null;
   return (
     <div className="grid wide ur-portrait" ref={ref}>
+      {/* A portrait opens and closes as a user is picked, and its parts with it:
+          none folds by its title (components/Panel.tsx `foldable`). */}
       <Panel
         id="portrait"
         title={`Portrait · ${name}`}
+        foldable={false}
         p={p ?? (q.error ? undefined : WAITING)}
         span
         header={
@@ -1182,26 +1184,27 @@ function Portrait({
       </Panel>
       {row && p && (
         <>
-          <Panel title="How they launch agents" id="portrait-launch">
+          <Panel title="How they launch agents" id="portrait-launch" foldable={false}>
             <Launch row={row} fleet={p.fleet} />
           </Panel>
-          <Panel title="Rhythm" id="portrait-rhythm">
+          <Panel title="Rhythm" id="portrait-rhythm" foldable={false}>
             <Rhythm p={p} row={row} />
           </Panel>
-          <Panel title="What their agents do" id="portrait-work">
+          <Panel title="What their agents do" id="portrait-work" foldable={false}>
             <Work p={p} row={row} />
           </Panel>
-          <Panel title="Projects and tasks" id="portrait-tasks">
+          <Panel title="Projects and tasks" id="portrait-tasks" foldable={false}>
             <Tasks p={p} row={row} sel={sel} open={openHere} />
           </Panel>
           {row.slurm && (
-            <Panel title="At the scheduler" id="portrait-slurm">
+            <Panel title="At the scheduler" id="portrait-slurm" foldable={false}>
               <Scheduler row={row} />
             </Panel>
           )}
           <Panel
             title={`Sessions · ${name}`}
             id="portrait-sessions"
+            foldable={false}
             span
             empty={!(p.sessions ?? []).length}
             emptyWhat="no session"

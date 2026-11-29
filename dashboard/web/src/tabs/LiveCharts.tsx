@@ -310,7 +310,7 @@ export const WindowCharts = memo(function WindowCharts({ P, cls }: { P: Panels; 
       {/* how quickly the nodes answered, zoomed with the charts above */}
       <NodeResponse P={P} win={win.startsWith('last') ? win : 'window'} view={view} onView={onView} />
 
-      <Panel title="More over time" id="sec-more-over-time" p={r} span empty={!hasSeries}
+      <Panel title="More over time" id="sec-more-over-time" p={r} span fold empty={!hasSeries}
         emptyWhat="no process exited in the window for the selection">
         <div className="picker-head">
           <div className="seg wrap" role="group" aria-label="which series">

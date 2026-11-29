@@ -108,6 +108,8 @@ export function ExitsPanel({ P, cls }: { P: Panels; cls: Cls[] }) {
     <Panel
       title="Commands that failed"
       id="sec-commands-that-failed"
+      // how the tool mix's processes ended, by class and by tool: folded until asked for
+      fold
       ask={[{ panel: 'tool_mix', keys: ['exits'] }]}
       p={tm}
       span

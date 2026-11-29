@@ -909,6 +909,41 @@ html {
   font-weight: 600;
   letter-spacing: -0.01em;
 }
+/* The title folds and unfolds its panel (components/Panel.tsx), marked as the
+   page's other folds are (a chart's table, a row that opens): ▾ open, ▸
+   folded. Folded, a panel is its title and its status pills -- its controls
+   wait for it to open -- and its body is drawn but not shown. Beside an open
+   panel in a grid, it keeps its own height rather than stretch to the other's. */
+.panel h3 .ptitle {
+  all: unset;
+  cursor: pointer;
+}
+.panel h3 .ptitle::before {
+  content: '\25BE';
+  display: inline-block;
+  width: 15px;
+  font-size: 11px;
+  color: var(--muted);
+  vertical-align: 1px;
+}
+.panel.folded h3 .ptitle::before {
+  content: '\25B8';
+}
+.panel h3 .ptitle:hover::before {
+  color: var(--ink);
+}
+.panel.folded {
+  align-self: start;
+  padding-bottom: 14px;
+}
+.panel.folded > :not(header),
+.panel.folded > header .wrapctl > :not(.pill) {
+  display: none;
+}
+.panel.folded > header {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
 /* "none" under a title already has the title's rule above it */
 .panel > header + .none {
   border-top: 0;
@@ -1293,6 +1328,10 @@ table.faults tr.section td {
 }
 .zoomnote:hover .hint,
 .zoomnote:has(+ svg:hover) .hint {
+  visibility: visible;
+}
+/* Trend's charts zoom together, under the one note above them (TrendTab.tsx) */
+.zoomnote:has(~ .pair-row svg:hover) .hint {
   visibility: visible;
 }
 /* a zoomed chart's minimap (ZoomMap): the whole range, the part in view boxed */
@@ -3061,7 +3100,8 @@ td.ep-name {
 .rail-signout button:focus-visible,
 .iconbtn:focus-visible,
 .subtabs button:focus-visible,
-.rail nav button:focus-visible {
+.rail nav button:focus-visible,
+.panel h3 .ptitle:focus-visible {
   outline: 2px solid var(--crimson);
   outline-offset: 2px;
 }

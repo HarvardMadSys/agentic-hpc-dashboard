@@ -256,7 +256,8 @@ export const SandboxTab = memo(function SandboxTab({ P, cls }: { P: Panels; cls:
   const modes = sb.launch_modes ?? [];
 
   // The shares sandboxed and bypassed, and the sandboxes that failed to start, are the
-  // security checks above these panels (SecurityTab.tsx); the panels hold what is behind them.
+  // security checks above these panels (SecurityTab.tsx); the panels hold what is behind them,
+  // so they start folded, each a check's "see →" away.
   return (
     <>
       <div className="grid wider">
@@ -264,6 +265,7 @@ export const SandboxTab = memo(function SandboxTab({ P, cls }: { P: Panels; cls:
           id="sec-tool-calls-did-they-run-namespace-isolated"
           title="Tool calls — did they run sandboxed?"
           p={sb}
+          fold
           span
           empty={!tcHave.length && !sessions.length}
           emptyWhat="no tool calls or agent sessions in the window"
@@ -285,6 +287,7 @@ export const SandboxTab = memo(function SandboxTab({ P, cls }: { P: Panels; cls:
           id="sec-namespace-isolation-per-process-and-per-session"
           title="Sandboxed — per process and per session"
           p={sb}
+          fold
           empty={!evHave.length && !seHave.length}
           emptyWhat="no sandbox breakdown for the selection"
         >
@@ -299,6 +302,7 @@ export const SandboxTab = memo(function SandboxTab({ P, cls }: { P: Panels; cls:
         <Panel
           title="Approval at launch — an independent axis"
           p={sb}
+          fold
           empty={!apSeHave.length && !apEvHave.length}
           emptyWhat="no approval breakdown for the selection"
         >
@@ -339,6 +343,7 @@ export const SandboxTab = memo(function SandboxTab({ P, cls }: { P: Panels; cls:
         <Panel
           title="Sandbox wrapper calls, by outcome"
           p={sb}
+          fold
           empty={!attempts.length}
           emptyWhat="no bwrap or codex-linux-sandbox ran in the window"
         >

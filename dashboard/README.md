@@ -717,7 +717,8 @@ confined: the collector's files, the service's cache (the anonymize salt and the
 them) and that account's home are within its reach, and its question is text a reader wrote. Run
 the service as a dedicated account that holds no other credentials, not as a person's. So:
 
-- **Off by default.** `ask.enabled` (`RC_DASH_ASK=1`) turns it on.
+- **Off by default.** `ask.enabled` (`RC_DASH_ASK=1`) turns it on. Off, the page has no Ask LLM tab
+  and no *ask* button.
 - **Never without a password.** While `server.auth.password_hash` is empty, Ask is refused even when
   turned on: `GET /api/ask` says why, and a question gets a 400 and reads nothing.
 - **A short environment.** The agent gets only what a program needs to run, find its login and reach

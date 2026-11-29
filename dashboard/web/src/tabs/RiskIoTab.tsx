@@ -17,7 +17,7 @@ import { AGENT_TYPE_LBL, CLS_COL, CLS_LBL } from '../lib/classes';
 import { ByUser, distinct } from '../components/ByUser';
 import { CmdCell } from '../components/Cmd';
 import { DASH, dur, fint, fmt, mb, pc } from '../lib/format';
-import { pick, shown } from '../lib/panels';
+import { hasBody, pick, shown } from '../lib/panels';
 import type { Panels } from '../lib/panels';
 import { coveredBy, openIoCmds } from '../lib/iocmds';
 import { IoNum } from '../components/IoCmds';
@@ -550,6 +550,7 @@ export const RiskIoTab = memo(function RiskIoTab({ P, cls, part, io: ioPart = 'm
           title="Disk read and written by tool"
           ask={[{ panel: 'io_process', keys: ['by_tool', 'notes'] }]}
           p={io}
+          fold
           span
           empty={!toolDisk.length}
           emptyWhat="no tool read from or wrote to disk in the selection"
@@ -568,6 +569,8 @@ export const RiskIoTab = memo(function RiskIoTab({ P, cls, part, io: ioPart = 'm
           title="Network bytes"
           ask={[{ panel: 'io_process', keys: ['by_class', 'by_tool', 'endpoints', 'notes'] }]}
           p={io}
+          // folded, unless what it would show is that its endpoint list did not come
+          fold={!hasBody(io) || io.endpoints != null}
           span
           empty={!have.length || !have.some(netRead)}
           emptyWhat="no TCP accounting for the selection"
@@ -586,6 +589,7 @@ export const RiskIoTab = memo(function RiskIoTab({ P, cls, part, io: ioPart = 'm
           title="I/O by user"
           ask={[{ panel: 'io_process', keys: ['by_user', 'notes'] }]}
           p={io}
+          fold
           span
           empty={!byUser.length}
           emptyWhat="no per-user I/O rows for the selection"
@@ -888,7 +892,7 @@ export const RiskIoTab = memo(function RiskIoTab({ P, cls, part, io: ioPart = 'm
           ),
         )}
 
-        <Panel title="Rules in effect" p={risk} span empty={!risk.rules} emptyWhat="the service sent no rule list"
+        <Panel title="Rules in effect" p={risk} span fold empty={!risk.rules} emptyWhat="the service sent no rule list"
           ask={[{ panel: 'risk', keys: ['rules', 'sections', 'totals'] }]}>
           <RulesInEffect r={risk.rules} />
         </Panel>

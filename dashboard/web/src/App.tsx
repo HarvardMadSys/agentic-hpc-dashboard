@@ -218,7 +218,6 @@ export default function App() {
   // Opening a tab, a session or a user's sessions is navigation: back returns.
   // Another tab closes the session open on this one (lib/filters.ts `patched`).
   const goto = useCallback((t: string) => setUrl({ tab: t }, true), [setUrl]);
-  const goResources = useCallback(() => setUrl({ tab: 'resources' }, true), [setUrl]);
   // Every session is the Agents tab's: its list, and the inspector beside it.
   const openTraj = useCallback(
     (sid: string) => {
@@ -337,11 +336,22 @@ export default function App() {
     if (wsFeeds) mergeFeeds(wsFeeds);
   }, [wsFeeds, mergeFeeds]);
 
-  // A cluster without Slurm sets `slurm.enabled: false`; its tab goes away.
+  // The agent behind every "ask" button: asked for once. Failing that, the
+  // buttons stay hidden -- a question that cannot run is not offered.
+  const [askInfo, setAskInfo] = useState<AskInfo | null>(null);
+  useEffect(() => {
+    const ac = new AbortController();
+    getAskInfo(ac.signal).then(setAskInfo).catch(() => {});
+    return () => ac.abort();
+  }, []);
+  // A cluster without Slurm sets `slurm.enabled: false`; its tab goes away. So
+  // does Ask LLM where the site turned `ask` off: all it could say is that.
   const slurmLeaf = (config.data?.slurm as Record<string, { _value?: unknown }> | undefined)?.enabled;
-  const tabs = TABS.filter((t) => t.k !== 'slurm' || slurmLeaf?._value !== false);
+  const tabs = TABS.filter(
+    (t) => (t.k !== 'slurm' || slurmLeaf?._value !== false) && (t.k !== 'chat' || askInfo?.enabled !== false),
+  );
   // A tab that is not here -- an old link to Search & export (`?tab=events`),
-  // since removed, or HPC where it is off -- opens the first.
+  // since removed, HPC or Ask LLM where it is off -- opens the first.
   const tab = tabs.find((t) => t.k === url.tab) || tabs[0];
   // What the site calls its hosts (`ui.node_noun`): every place the page names
   // them says it, through NodeNounCtx (lib/nodes.ts).
@@ -514,14 +524,6 @@ export default function App() {
       document.body.classList.remove('noscroll');
     };
   }, [navOpen]);
-  // The agent behind every "ask" button: asked for once. Failing that, the
-  // buttons stay hidden -- a question that cannot run is not offered.
-  const [askInfo, setAskInfo] = useState<AskInfo | null>(null);
-  useEffect(() => {
-    const ac = new AbortController();
-    getAskInfo(ac.signal).then(setAskInfo).catch(() => {});
-    return () => ac.abort();
-  }, []);
   const askScope: AskScope = useMemo(
     () => ({
       info: askInfo,
@@ -622,7 +624,7 @@ export default function App() {
       case 'security':
         return <SecurityTab P={P} cls={cls} />;
       case 'slurm':
-        return <SlurmTab P={P} live={live.live} cls={cls} goResources={goResources} />;
+        return <SlurmTab P={P} live={live.live} cls={cls} />;
       case 'agents':
         return (
           <>

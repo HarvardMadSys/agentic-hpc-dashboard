@@ -8,6 +8,7 @@
  */
 import { useCallback, useEffect, useState } from 'react';
 import type { RefObject } from 'react';
+import { openPanel } from '../lib/folds';
 
 interface Sec {
   id: string;
@@ -50,9 +51,13 @@ export function useSections(
     };
   }, [root, key]);
 
-  /** Scroll to a section: it lands just under the sticky bar (styles.css). */
+  /** Scroll to a section: it lands just under the sticky bar (styles.css),
+   *  opened if it was folded (lib/folds.ts). Its top is where it was. */
   const go = useCallback((id: string, behavior: ScrollBehavior = 'smooth') => {
-    document.getElementById(id)?.scrollIntoView({ behavior, block: 'start' });
+    const el = document.getElementById(id);
+    if (!el) return;
+    if (el.matches('section.panel.folded')) openPanel(id);
+    el.scrollIntoView({ behavior, block: 'start' });
   }, []);
 
   return { secs, go };

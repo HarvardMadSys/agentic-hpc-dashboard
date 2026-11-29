@@ -544,12 +544,10 @@ function Abnormal({ sp, cls, have }: { sp: SlurmPanel; cls: Cls[]; have: string[
 const NO_CLASSES: Record<string, SlurmClass> = {};
 
 // It reads the live frame, so it is drawn with each one; it is not drawn for renders of App that change nothing it shows.
-export const SlurmTab = memo(function SlurmTab({ P, live, cls, goResources = () => {} }: {
+export const SlurmTab = memo(function SlurmTab({ P, live, cls }: {
   P: Panels;
   live: LiveResponse | null;
   cls: Cls[];
-  /** open Resources, where this tab's two charts are */
-  goResources?: () => void;
 }) {
   const sp = pick<SlurmPanel>(P, 'slurm', 'ebpfm');
   const tm = pick<ToolMix>(P, 'tool_mix', 'ebpfm');
@@ -580,7 +578,7 @@ export const SlurmTab = memo(function SlurmTab({ P, live, cls, goResources = () 
           k={`agent jobs submitted ${win}`}
           total={cls.includes('agent') && sp._present ? a?.jobs ?? 0 : null}
           by={byOf((c) => c.jobs)}
-          tip="submissions that came back with a job id"
+          tip="submissions that came back with a job id; over time, on Resources under More over time"
           note={a ? `${fint(a.sessions)} agent sessions · busiest ${fint(a.peak_per_min)} in one minute` : undefined}
         />
         <Plate
@@ -588,7 +586,7 @@ export const SlurmTab = memo(function SlurmTab({ P, live, cls, goResources = () 
           total={cls.includes('agent') ? a?.queries_per_job ?? null : null}
           fmtFn={fmt}
           by={byOf((c) => c.queries_per_job)}
-          tip="squeue, sacct, scontrol, sinfo, … calls for every job submitted"
+          tip="squeue, sacct, scontrol, sinfo, … calls for every job submitted; over time, on Resources under More over time"
           note={a ? `${fint(a.queries)} queue checks by agents` : undefined}
         />
         <Plate
@@ -635,13 +633,9 @@ export const SlurmTab = memo(function SlurmTab({ P, live, cls, goResources = () 
       </div>
 
       {/* Its two charts, queue checks and jobs submitted, are in Resources'
-          picker with every other time series of the window. */}
-      <p className="intro">
-        Queue checks and jobs submitted over time are on{' '}
-        <button className="linkbtn" onClick={() => goResources()}>Resources</button>, in the picker under
-        “More over time.”
-      </p>
-
+          picker with every other time series of the window, as the plates'
+          tips say. */}
+      <div className="grid-gap" />
       <div className="grid wide">
         <Panel
           title="Sessions at the scheduler"
@@ -659,12 +653,12 @@ export const SlurmTab = memo(function SlurmTab({ P, live, cls, goResources = () 
           />
         </Panel>
 
-        <Panel title="How each class uses the scheduler" p={sp} span empty={!have.length} emptyWhat="no class block for the selection"
+        <Panel title="How each class uses the scheduler" p={sp} span fold empty={!have.length} emptyWhat="no class block for the selection"
           ask={[{ panel: 'slurm', keys: ['by_class', 'basis'] }]}>
           <ByClass by={by} have={have} tm={tm} />
         </Panel>
 
-        <Panel title="Submissions the scheduler refused" p={sp} span empty={!rej.length} emptyWhat="the scheduler refused nothing in the window"
+        <Panel title="Submissions the scheduler refused" p={sp} span fold empty={!rej.length} emptyWhat="the scheduler refused nothing in the window"
           ask={[{ panel: 'slurm', keys: ['rejections', 'by_class'] }]}>
           <div className="scroller">
             <table className="roomy">

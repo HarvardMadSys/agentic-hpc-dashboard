@@ -1002,6 +1002,7 @@ export function TrajectoryInspector({
       <Panel
         id="sec-session-inspector"
         title="Session inspector"
+        foldable={false}
         ask={{ session: sid }}
         p={env}
         feed="ebpf"
