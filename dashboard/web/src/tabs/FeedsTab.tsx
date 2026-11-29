@@ -428,6 +428,8 @@ export const FeedsTab = memo(function FeedsTab({
   const nodes = useNodeWords();
   const col = useCollectors();
   const hosts = col.data?.hosts ?? [];
+  /** what the service read back into the live charts at start-up */
+  const backfill = (col.data?.backfill ?? (feeds.data?.ebpf?.backfill as Record<string, unknown> | undefined)) as Record<string, unknown> | null;
   // without the service's `now`, "up 3 h" is read against the wall clock: again with every live frame (lib/useNow.ts)
   useNow(col.data?.now == null);
   const now = col.data?.now ?? Date.now() / 1000;
@@ -480,15 +482,18 @@ export const FeedsTab = memo(function FeedsTab({
         <Sources list={list} />
       </Panel>
 
-      {/* about the service, not the data: folded until asked for */}
-      <Panel title="Startup read" feed="/api/feeds" fold>
-        <Backfill b={(col.data?.backfill ?? (feeds.data?.ebpf?.backfill as Record<string, unknown> | undefined)) as Record<string, unknown> | null} />
+      {/* About the service, not the data: folded until asked for. These two
+          have no envelope to say a body is missing (components/Panel.tsx), so
+          each opens itself where what it would show is a failure: the read
+          back, or the request for the settings. */}
+      <Panel title="Startup read" feed="/api/feeds" fold={backfill?.state !== 'error'}>
+        <Backfill b={backfill} />
       </Panel>
 
       <Panel
         title="Configuration"
         feed="/api/config"
-        fold
+        fold={!config.error}
         header={
           <>
             {/* which code the service is (`rc-dashboard --version`), beside when it built the panels */}

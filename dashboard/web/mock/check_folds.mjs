@@ -172,6 +172,32 @@ test('on HPC the rules and the sessions start open, each class’s measures and 
   assert.match(html, /data-tip="submissions that came back with a job id; over time, under More over time on Login nodes"/);
 });
 
+test('a panel with no envelope opens itself where its own request failed: Feeds’ Startup read and Configuration', async () => {
+  const ok = (data) => ({ data, error: null, loading: false, reload() {} });
+  const feeds = (backfill) => ok({ ...api.feeds, ebpf: { ...(api.feeds.ebpf ?? {}), backfill } });
+  // the collectors' poll asks whether the page is shown as it is first drawn (api/hooks.ts useVisible)
+  const draw = async (f, config) => {
+    globalThis.document = { visibilityState: 'visible', addEventListener() {}, removeEventListener() {} };
+    try {
+      return await ui.render('tabs/FeedsTab.tsx', 'FeedsTab', { feeds: f, config, builtAt: null });
+    } finally {
+      delete globalThis.document;
+    }
+  };
+  // both answered: both folded, about the service and not the data
+  const fine = await draw(feeds({ state: 'done', records: 10, bytes: 1, retained_from: '2026-11-20' }), ok(api.config));
+  assert.equal(foldsOf(fine)['Startup read'], true);
+  assert.equal(foldsOf(fine)['Configuration'], true);
+  // on develop, a failed /api/config was said only inside the folded panel
+  const noConfig = await draw(feeds(null), { data: null, error: 'HTTP 502 from /api/config', loading: false, reload() {} });
+  assert.equal(foldsOf(noConfig)['Configuration'], false);
+  assert.match(textOf(noConfig), /HTTP 502 from \/api\/config/);
+  // a read back that failed is said open, as a body that is missing is
+  const failed = await draw(feeds({ state: 'error', error: 'a day-file vanished' }), ok(api.config));
+  assert.equal(foldsOf(failed)['Startup read'], false);
+  assert.match(textOf(failed), /failed: a day-file vanished/);
+});
+
 test('going to a folded panel opens it: "go to", a landing, a "see →"', () => {
   // "go to" and a landing -- `?tab=overview`, a Summary card's link (App.tsx) -- scroll through useSections().go
   // opened first, and gone to once drawn open: scrolled at once, a folded panel at a tab's foot

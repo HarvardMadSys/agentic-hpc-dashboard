@@ -329,7 +329,9 @@ every panel open.
   kept, so following a link does not unfold a panel for good.
 - **A fold never hides a missing body.** A panel that starts folded starts open when its body says
   it is missing -- no data from its feed, not returned, not reduced -- one line, and a fact to see.
-  Still waited for, it stays folded, so it does not open and shut as the first answer lands.
+  Still waited for, it stays folded, so it does not open and shut as the first answer lands. A
+  panel with no envelope to say so starts open where its own read failed: Feeds' *Configuration*
+  when `/api/config` did not answer, *Startup read* when reading the history back did.
 - **What the reader opens by picking it does not fold**: a session's inspector, a user's portrait
   and its parts (`foldable={false}`), so the next pick never opens folded.
 
