@@ -5,7 +5,7 @@ The dashboard's page, in React, Vite and TypeScript. It reads the `rc_dashboard`
 
 ```
 src/api/        the contract: types, fetch client, hooks, the live websocket
-src/lib/        classes, purposes, formatters, URL/filter state, panel lookup, folded panels, the sticky control bar, the words and geometry of phases and tasks
+src/lib/        classes, purposes, formatters, URL/filter state, panel lookup, folded panels, the sticky control bar, the words and geometry of phases and tasks, and the count of tabs opened (usage.ts)
 src/charts/     hand-rolled SVG primitives (lines, bars, ribbon)
 src/components/ Panel/EmptyState, Plate, Coverage, ClassFilter, PortraitFigure, Icon, CommandPalette
 src/tabs/       the tabs and their parts
@@ -21,10 +21,10 @@ RC_BACKEND=http://127.0.0.1:8080 npm run dev:real   # /api, /ws, /login, /logout
 ```
 
 `npm run dev` needs no backend: `mock/plugin.ts` answers `/ws` and the routes the tabs are drawn
-from (`/api/config`, `feeds`, `windows`, `panels`, `live`, `trajectories`, `trajectory`, `users`,
-`user`) out of `mock/api.json`, which it re-reads on every request. Any other
+from (`/api/config`, `feeds`, `status`, `windows`, `panels`, `trend`, `live`, `trajectories`,
+`trajectory`, `users`, `user`) out of `mock/api.json`, which it re-reads on every request. Any other
 route (the collectors' health, Active users' searches and accounts, the commands behind an I/O
-number, Ask) is a 404 there, so what reads it says it was not returned.
+number) is a 404 there, so what reads it says it was not returned.
 `src/api/client.ts` has no mock branch: dev runs the production code path.
 
 The backend refuses a websocket from any origin but its own (`rc_dashboard/guard.py`), and Vite
@@ -36,7 +36,8 @@ started any other way needs `RC_DASH_DEV_ORIGINS=http://127.0.0.1:5173,http://lo
 `TZ=America/New_York npm run fixture`. The output is deterministic, but the Live tab's clock
 strings and the Trend tab's days are in the generator's local time, so another zone changes them.
 The fixture holds the awkward states the page has to get right, each listed in
-`mock/gen_fixture.mjs` where it is made. To see `<EmptyState>`, set a panel's `_present` to
+`mock/gen_fixture.mjs` where it is made: among them `/api/status` with one collector degraded,
+which Summary's first card names. To see `<EmptyState>`, set a panel's `_present` to
 `false`; `<NotReturned>`, delete its key (the fixture has no Slurm or risk panel, so Needs
 attention lists both as not checked); `<NotReduced>`, give it an `_error` string.
 
@@ -55,7 +56,7 @@ npm run check        # check:no-random, then every mock/check_*.mjs (by glob) un
 npm run check:no-random # no Math.random() anywhere in src/ (rule 5)
 npm run check:phases  # every task and phase of every fixture row is worded and drawn
 npm run check:figures # every fixture user's portrait figure agrees with their row
-npm run check:charts # the chart tick and width rules in src/charts/scale.ts
+npm run check:charts # the chart tick and width rules in src/charts/scale.ts; the rate chart draws at every window
 npm run check:css    # every stylesheet closes its blocks, no rule nested in a rule
 npm run check:shares # a class's share is out of every class counted, whatever the chips show
 npm run check:panels # a panel not reduced, waited for or building is never "none" or 0
@@ -65,8 +66,10 @@ npm run check:procexit # a run's box says how it ended as the process table does
 npm run check:security # a security check with no panel behind it says "not checked", never none; every link lands
 npm run check:hpc    # abnormal Slurm activity is worded from the service's thresholds, and never none of a panel not judged
 npm run check:io     # the per-tool disk chart keeps the heaviest on each counter, a 0 as 0, one scale
-npm run check:tabs   # sessions are the Agents tab's last part, a user's open under their portrait, and every link to one lands
+npm run check:tabs   # seven stops in the rail, Summary first; Sessions a sub-tab of Agents; a user's open under their portrait; every link to one lands
+npm run check:summary # Summary's four answers from the fixture, in eight numbers at most; "not measured", never 0; every link lands; the bare address opens it
 npm run check:internal # a per-process distribution of all 0s reads "not measured", never 0; a measured 0 stays 0
+npm run check:ux     # no data says so (the setup screen); nothing unmeasured reads 0; one verdict per rule; one time zone; class words
 npm run check:folds  # the detail starts folded, a missing body never does, a fold is kept, and going to a panel opens it
 npm run preview      # serve dist/ locally (no API)
 ```
@@ -82,8 +85,10 @@ without git) and `built 2026-11-15 14:02`, or `built — (dev server)`.
 
 ## Dependencies
 
-Runtime: **`react` and `react-dom`**, nothing else. The typeface, IBM Plex Sans and Mono, comes
-from Google Fonts (`index.html`), with the browser's fonts as fallback. There is no charting,
+Runtime: **`react` and `react-dom`**, nothing else. The typeface, IBM Plex Sans and Mono, is
+served with the page (`src/fonts/`: the files and Unicode ranges Google Fonts served, under the
+SIL Open Font License, `OFL.txt`), with the browser's fonts as fallback. The page asks no other
+host for anything. There is no charting,
 table or icon library. Every chart is hand-rolled SVG (`src/charts/`, and `PhaseBand`,
 `TrajectoryNav`, `PortraitFigure` and `TreeDiagram`, which draw their own), so no
 code path can add a second value axis and no library theme can substitute a hue for the CSS
@@ -105,7 +110,11 @@ Research-integrity constraints: breaking one is a reporting error, not a styling
    and a grey tail (`--sg`): `src/lib/purposes.ts` draws the service's purposes as three kinds
    (slurm, build & compute, files & data) and folds the rest, a new purpose included, into the
    grey `other` rather than invent a hue. A series that is not a class (a tool, sent and received) takes its hue
-   from `TOOL_COL` (`src/charts/TimeChart.tsx`).
+   from `TOOL_COL` (`src/charts/TimeChart.tsx`). **A class is never told by colour alone**: to a
+   red-green colour-blind reader crimson and green are one brown, so each class swatch on a plate
+   carries its word (`components/Plate.tsx`), a class line carries its word at its end
+   (`LineSeries.tag`), and a class's colour as text uses `CLS_INK`, whose human green is darkened
+   to WCAG AA (`--s3-ink`).
 4. **Zero is not missing**, and each kind of nothing looks like itself. `_present === false`
    renders `<EmptyState>`: the panel's frame, title and feed, and each `_paths` entry verbatim
    (`no data from /var/log/ebpfm`). A present feed with no rows renders `<NoRows>`, the word
@@ -114,7 +123,14 @@ Research-integrity constraints: breaking one is a reporting error, not a styling
    reducer that raised sends its envelope with `_error` alone (`windows.materialize`), which
    renders `<NotReduced>`. A window still being reduced renders `<Building>`, a frame and a
    percentage. `pick` hands a missing or errored panel on as not present, so a plate reads a
-   dash, and a tab says `none` only of a body the service reduced (`hasBody`).
+   dash, and a tab says `none` only of a body the service reduced (`hasBody`), and a plate's
+   note says *not checked*, with why, of a panel not present, never `0`. When **no feed holds a
+   record at all**, the tabs give way to one setup screen (`components/SetupScreen.tsx`): where the
+   service looked, folder by folder (`/api/feeds` `candidates`), and the three steps that fix it.
+   Feeds stays, and so does Trend: its roll-up table holds days whose files are gone (expired, or
+   not yet copied back after a restore), and it says so itself when it holds none;
+   the head's pill reads `no data` and the rail's live light goes out. Needs attention is green
+   only for a full check: with a source not checked it reads *nothing flagged in what was checked*.
 5. **Nothing fabricated**: no `Math.random()` in `src/` (`npm run check:no-random`), and nothing
    interpolates between frames. A `null` rate bin stays `null`, and `Lines` draws a separate
    subpath around it: a hole, never a 0 or a line across. The fixture lives in `mock/`, outside
@@ -127,7 +143,12 @@ Research-integrity constraints: breaking one is a reporting error, not a styling
    value exactly 0: a counter the collector could not fill), in Internal's distributions too.
 7. **Data only**: a panel holds its title, its feed and the chart or table, and no method notes:
    what a reader needs to read a number goes in its `data-tip`. The service does not send the page
-   its `notes`, `basis` and `*_basis` texts ([API](../README.md#api)); Ask LLM reads them.
+   its `notes`, `basis` and `*_basis` texts ([API](../README.md#api)). Every
+   panel's ⓘ opens **How to read** (`components/About.tsx`), a drawer of the explanations its
+   labels hold -- its tips, gathered from the panel as drawn, not the per-row and per-point ones --
+   so they can be read, scrolled and reached by keyboard and screen reader; nothing is written
+   twice. A panel that draws a table also offers **copy CSV** (`components/CopyCsv.tsx`): the
+   tables as drawn, from the page's own DOM, at no cost to the service.
 8. **Down to a phone**: at 900px and under (`src/lib/useNarrow.ts`) the rail is a drawer and
    every grid one column. The page never scrolls sideways, down to 320px: wide tables scroll in
    their own `.scroller`, fading at an edge with more (`src/lib/scrollEdges.ts`). Charts are
@@ -164,7 +185,8 @@ word shows on hover (the word is underlined, dotted): what is measured, and what
 | **agent**, **agent type** | an AI coding agent (one running copy of one, as the Agents tab counts them), and which it is: Claude Code, Codex, … | a run of one: that is a session |
 | **session** | one run of an agent or an IDE and everything it started, or one person's terminal login | trajectory, tree, run |
 | **process tree** | a session's processes, each under the one that started it | trajectory |
-| **process** | one program that ran; the collector records it when it exits | event, exits (as a count) |
+| **process** | one program that ran; the collector records it when it exits | exits (as a count) |
+| **event** | the record of a process's exit, as the collector writes it; a count of events counts processes that exited | exits |
 | **tool call** | a command an agent issued itself; what that command started counts as processes | call, command of its own |
 | **login node** | a machine the collector watches, in the site's own word (`ui.node_noun`, `src/lib/nodes.ts`) | host, machine |
 | **start folder** | the directory an agent was started in | home: that is a user's home folder |
@@ -183,10 +205,11 @@ word shows on hover (the word is underlined, dotted): what is measured, and what
 | **fake data** | the demo's made-up records | synthetic data |
 
 When a word changes, the tab's URL key, the API field and the filter key keep the old name
-(`risk` is Risks, `slurm` HPC), so links and citations keep working; a panel whose
-title changed keeps its old anchor (`id=`), which `src/lib/cites.ts` points at. Sessions are the
-Agents tab's last part, and a link to the old Sessions tab (`?tab=trajectories`, with its `traj`,
-`tuser`, `rank` and `torder`) opens the Agents tab there. Trend (`src/tabs/TrendTab.tsx`, `/api/trend`) is the one tab that
+(`risk` is Site rules, `slurm` HPC, `resources` Login nodes), so links and citations keep
+working; a panel whose title changed keeps its old anchor (`id=`), which `src/lib/cites.ts`
+points at. Sessions is a sub-tab of the Agents entry (`sessions`): a link to the old Sessions tab
+(`?tab=trajectories`, with its `traj`, `tuser`, `rank` and `torder`), or to the Agents tab with a
+session open or one user's list (`?tab=agents&traj=…`, `&tuser=…`), opens it there. Trend (`src/tabs/TrendTab.tsx`, `/api/trend`) is the one tab that
 reads neither the window nor the filter: each class's use over up to a year, from the roll-up
 table the service writes as it ingests (`rc_dashboard/rollup.py`), so the window picker is not
 shown on it.
@@ -195,9 +218,9 @@ shown on it.
 
 `src/components/WindowPicker.tsx`, in one control bar with the class filter and the user and
 agent-type dropdowns: everything that says what is on screen. The bar sticks to the top as a tab
-scrolls (`src/lib/sticky.ts`; on a phone, 640px and below, it scrolls with the page) and
-publishes its height as `--controls-h`, the page's `scroll-padding-top`, so nothing the browser
-scrolls to lands under it.
+scrolls (`src/lib/sticky.ts`; on a phone, 640px and below, it is one row that scrolls sideways,
+short enough to stick there too) and publishes its height as `--controls-h`, the page's
+`scroll-padding-top`, so nothing the browser scrolls to lands under it.
 
 The window is `?win=<minutes>`, and this is its only control: Live's plates count it too. It
 offers the service's presets, filtered against retention, after the service's floor
@@ -212,33 +235,77 @@ differ.
 
 ## The rail and "go to"
 
-The rail lists the tabs and nothing else: in their reading order, each with its icon, in two
-groups parted by a rule (what an operator watches, then Ask LLM, Internal and Feeds).
-Resources and Risks share one entry, named in the site's own word for its hosts
-(`ui.node_noun`, "Login nodes"; their figures are login-node use, not the cluster's), with a
-sub-tab each along the foot of the head. A sub-tab keeps its own key (`?tab=resources`,
-`risk`), so links and citations land where they did, and the entry reopens the
-sub-tab last used. Overview's one table is a section of Live (*Who uses what*), and
-`?tab=overview` lands on it. A tab's sections are not listed under it: go-to reaches each
-one, read off the page itself (`src/components/SectionNav.tsx`). The rail folds to the icons
-alone (`[`, or the button at its foot), which this browser remembers (`localStorage`, a
-per-viewer convenience: storage that is absent or refuses just leaves it unfolded). Its foot
-says how the page gets its data in one line, the transport as a light and the last update;
-the window and how much of it the service holds, when the panels were built (and whether
-they were restored from a saved build), and which code the page is are that line's hover.
+The rail holds seven stops, each answering one question, in an operator's reading order:
+**Summary** (the four answers a reader opens the page for, [below](#summary-the-first-screen)),
+**Live** (the window now; Overview's table is its section, *Who uses what*), **Users**, **Agents** (›
+Agents, Sessions), **Risk** (› Security, Site rules), **Usage** (› Login nodes, HPC, Trend), and,
+after a rule, **System** (› Feeds, and Internal only where `ui.show_internal` lists it). An
+entry's sub-tabs run along the foot of the head; a sub-tab keeps its own key (`?tab=resources`,
+`risk`, `slurm`, …), so links and citations land where they did, and the entry reopens the
+sub-tab last used. An entry left with one sub-tab takes that tab's name (System is *Feeds* where
+Internal is not listed), and HPC goes where `slurm.enabled` is false. Login nodes is named in the
+site's own word for its hosts (`ui.node_noun`): its figures are login-node use, not the
+cluster's. A tab's sections are not listed under it: go-to reaches each one, read off the page
+itself (`src/components/SectionNav.tsx`). The rail folds to the icons alone (`[`, or the button
+at its foot), which this browser remembers (`localStorage`, a per-viewer convenience: storage
+that is absent or refuses just leaves it unfolded). Its foot says how the page gets its data in
+one line, the transport as a light and the last update; the window and how much of it the
+service holds, when the panels were built (and whether they were restored from a saved build),
+and which code the page is are that line's hover.
+
+### Summary: the first screen
+
+The bare address opens **Summary** (`?tab=summary`, `src/tabs/SummaryTab.tsx`): four cards, each
+a question a reader opens the dashboard to ask, answered in at most two numbers, each number with
+its words beside it and a link to the tab or section that breaks it down. Eight numbers in all,
+never more (`mock/check_summary.mjs` counts them). Nothing on it is reduced: each number is one
+the service already sends, read as the panel it comes from reads it, so the two cannot disagree;
+its one request of its own is `/api/status`, asked when it opens and once a minute while it is on
+screen. The rest it takes from what the shell already holds: the panels, the sessions.
+
+| card | its numbers | from | links to |
+|---|---|---|---|
+| **Is collection healthy?** | login nodes whose collector is OK, of every one `/api/status` lists; the level (`working`, `something to look at`, `data not arriving`) in its pill, or `not current` when a read after an answer failed (the answer before is drawn, and says so); the others named, with their verdicts | `/api/status`: the verdicts the Feeds tab's *Collectors* draws (`rc_dashboard/health.py`), rolled up by `status.py` | System › Feeds, *Collectors* |
+| **Who runs agents, and how much?** | users with an agent session in the window; agent sessions; each class's sessions side by side, agent, human and IDE each with its word, the counts on hover | `/api/trajectories`' `summary`, as Live's sessions plate reads it | Users; Agents › Sessions |
+| **Is anything risky?** | agents' commands this site's rules say should not run here; credentials on agents' command lines (counted, never shown); `flagged` or `nothing flagged` | `panels.risk`, summed as Live's risky-actions plate sums it | Risk › Site rules, on the first section with an agent's hit |
+| **Is a login node struggling?** | the busiest login node's CPU busy share at its newest snapshot, named; the problems the service's own lines flag (a full local filesystem, an account held back at its CPU limit, an NFS mount retransmitting), as *Needs attention* counts them; `flagged`, `busy` (the busiest at or past 90% CPU busy, `SummaryTab.BUSY_PCT`, a line of the page's) or `no problem flagged` | `panels.node` | Usage › Login nodes, *Login node health* |
+
+A number nobody measured reads **not measured**, never 0, with why beside it (`waiting for
+/api/status`, `not checked: no risk panel was sent`); with the agent class filtered out, its
+numbers read **not shown**. A card's verdict is a word in its pill, beside the colour. With no
+data at all, the setup screen takes Summary over as it takes every tab. Live is one click away,
+in the rail and at the screen's foot.
+
+A pane beside a list never stands empty: with nothing picked, Agents shows its list's first
+agent and Sessions its first session, held while it stays listed (the list is re-read every few
+seconds, and a new row at its top must not swap the tree under the reader); a pick is the
+reader's, and only it goes in the URL.
 
 The head above the panels is one line: the tab's name, with what the tab answers on its hover,
 and one pill saying how current the data is (`live`, or what is wrong: `data delayed`,
-`no data yet`, …; `frozen capture · as of …` on a pinned clock). What the pill stands on is
-its hover: the newest record's age, each feed past its own limit and by how much, and the
-login nodes that reported. `anonymized` and `fake data` sit beside it when they apply, then
-the refresh. Below 900px the top bar names the tab, so the head shows the pills alone.
+`no data yet`, `no data`, …; `frozen capture · as of …` on a pinned clock). What the pill
+stands on is its hover: the newest record's age, each feed past its own limit and by how much,
+and the login nodes that reported. `anonymized` and `fake data` sit beside it when they apply,
+then the **time zone** every time on the page is in, the reader the site's single sign-on
+signed in (where it did: `_meta.auth`, `src/lib/auth.ts`), and the refresh.
+Below 900px the top bar names the tab, so the head shows the pills alone.
+
+**One time zone.** Every time on the page is in the dashboard service's zone, which
+`/api/config` names (`_meta.tz`); the head says which (`EST`, or `UTC−05:00`). The service
+formats some times itself, in its local zone, and the page formats the rest from epochs through
+`src/lib/zone.ts`, so the two agree on one screen; drawn in the browser's zone they disagreed as
+soon as reader and cluster were in different zones. A service that does not say leaves the
+browser's zone, and the pill says that instead. A time axis ticks that zone's round wall-clock
+times: across daylight saving it has no tick in the hour the clock springs over, and one per time
+in the hour it falls back over (`mock/check_charts.mjs`).
 
 **Go to** (`src/components/CommandPalette.tsx`), opened with Ctrl+K or Cmd+K anywhere, or `/`
 outside a field: type to reach a tab, a section of the open tab (opened, if it was
 [folded](#folded-panels)), a window preset, or an action (refresh, show all three classes, fold
-the rail). It offers only what the page already holds, so it can never name a tab, section or
-window that is not there.
+the rail); and, once a word is typed, who and
+what the window holds: a **user**'s portrait, a **login node**'s health, a **session**, or the
+page narrowed to one user or agent type. It offers only what the page already holds, so it can
+never name a tab, section, window, user or session that is not there.
 
 ## Folded panels
 
@@ -246,19 +313,20 @@ Every panel folds by its title (`src/components/Panel.tsx`, a button with `aria-
 title and its status pills, marked as the page's other folds are: ▾ open, ▸ folded. Folded, its
 body is still drawn, only not shown, as a chart's closed table is: it keeps its sort and its view,
 and opens as it was. A tab opens on what it is for, and the detail behind another figure on it
-starts folded (`fold`): on Security, the panels behind the checks; on Agents, *Top tools* and
-*Commands that failed*; on Resources, *More over time* and the bytes by tool, endpoint and user; on
-Risks, *Rules in effect*; on HPC, how each class uses the scheduler and the refused submissions;
-Trend's table; and Feeds' *Startup read* and *Configuration*. Live, Users and Internal open with
+starts folded (`fold`): on Risk › Security, the panels behind the checks; on Agents › Agents, *Top
+tools* and *Commands that failed*; on Usage › Login nodes, *More over time* and the bytes by tool,
+endpoint and user; on Risk › Site rules, *Rules in effect*; on Usage › HPC, how each class uses
+the scheduler and the refused submissions; Usage › Trend's table; and System › Feeds' *Startup
+read* and *Configuration*. Summary, Live, Users, Agents › Sessions and System › Internal open with
 every panel open.
 
 - **The reader's choice is kept** in this browser (`localStorage`, `src/lib/folds.ts`), as the
   rail's fold is; storage that is absent or refuses leaves every panel as it starts. A choice that
   is the panel's start again is let go, so a panel whose start changes follows it.
-- **Going to a panel opens it**: "go to", a landing (`?tab=overview`), a check's *see →*, a
-  citation and its link (`src/lib/cites.ts`, which looks for a cited row in a folded panel too).
-  It opens for as long as the page is open and nothing is kept, so following a link does not
-  unfold a panel for good.
+- **Going to a panel opens it**: "go to", a landing (`?tab=overview`, a Summary card's link), and
+  a *see →* from *Needs attention* or a security check (`src/lib/cites.ts`, which looks for the
+  row it names in a folded panel too). It opens for as long as the page is open and nothing is
+  kept, so following a link does not unfold a panel for good.
 - **A fold never hides a missing body.** A panel that starts folded starts open when its body says
   it is missing -- no data from its feed, not returned, not reduced -- one line, and a fact to see.
   Still waited for, it stays folded, so it does not open and shut as the first answer lands.
@@ -294,18 +362,18 @@ How each figure is computed is in [`docs/figures`](../../docs/figures/README.md)
 
 | tab | source | holds |
 |---|---|---|
-| **Live** | `WS /ws`, `GET /api/live`, `/api/panels?window_min=` | *Needs attention* (`src/tabs/Attention.tsx`): what the service already flags, each linking to its panel, and every source it could not check named, never read as an all-clear; one row of plates over the window; the rate of processes exited per 5 minutes, the one time series the tab keeps; *Who uses what* (`src/tabs/OverviewTab.tsx`; `?tab=overview` lands on it); *Active users* (`src/tabs/LiveUsers.tsx`); the login nodes right now. The window's other series are on Resources, and per-day use is Trend's |
-| **Trend** | `/api/trend?days=&by=` | each class's use over the long run, never the window and not narrowed by the filter, so the window picker is not shown: *Over the year*, from the roll-up table the service writes as it ingests (`rc_dashboard/rollup.py`) -- processes and CPU a day, users, users of each agent -- by day, week or month over 30 days to a year, a stretch with no record a hole; and *Each week* (or day, or month), the same as a table, [folded](#folded-panels). How the lines are read is in the tips of the table's pill and each chart's label. The one place for per-day use (`src/tabs/TrendTab.tsx`) |
-| **Users** | `/api/users`, `/api/user?name=` | every user with an agent session in the window (`src/tabs/UsersTab.tsx`), one row each, opening the user's **portrait** (`?portrait=`): their figure, drawn from their numbers (`src/components/PortraitFigure.tsx`), how they leverage agents, the numbers and rules behind it, and every session, each opening its process tree under the portrait (`?traj=`), whose *all their sessions →* opens the Agents tab's list narrowed to them (`?tuser=`). The service holds every threshold (`rc_dashboard/portraits.py`); the page words what it counted (`src/lib/portraits.ts`) |
-| **Agents** (`?tab=cascades` and `?tab=sessions` open it too) | `cascades`, `tool_mix` | every agent tree, by user or as one list (`src/tabs/AgentsTab.tsx`), agents with **subagents** kept apart from **hosted** sessions; per agent, **Workspace & blast radius**, alone or with its subagents: where its processes ran and the bytes they moved (measured), the paths its command lines named (inferred, drawn dashed), writes and deletes outside its start folder; depth and fan-out; **Tool mix** and **Top tools** (`src/tabs/ToolPanels.tsx`); *Commands that failed* (`src/tabs/ExitsPanel.tsx`); Top tools and Commands that failed start [folded](#folded-panels) |
-| **Agents › Sessions** (its last part; `?tab=trajectories` lands on it) | `/api/trajectories?rank=&window_min=` | at the foot of the Agents tab (`src/tabs/TrajectoriesTab.tsx`), re-read every 5 s while that tab is open: sessions ranked by a switcher that only reorders, each row a band of its phases and a line naming its tasks ([below](#sessions-tasks-phases-and-processes)); a row opens the **inspector** (`/api/trajectory`, `?traj=`; `src/tabs/OpenSession.tsx`, which the Users tab opens too): who ran the session and what it came to, **What it did**, then **Processes**, read oldest or newest first, with every bound of the read stated |
-| **Security** (`?tab=sandbox` opens it too) | `sandbox`, `risk`, `cascades` | *Security checks* (`src/tabs/SecurityTab.tsx`) on launch, confinement, exposure and reach, each with its share of what its axis could judge and a link to its panel, and no threshold of its own: a check that found none is a ring, one not made (its panel not in, or the agent class filtered out) a dashed ring and the reason. Then what is behind the checks, each panel [folded](#folded-panels) until a check's *see →* or its title opens it: the **sandbox** panels (`src/tabs/SandboxTab.tsx`), and *Writes outside the start folder*, by kind of place, the most alarming first (`src/lib/places.ts`), then by user; those paths are read from command text, not measured |
-| **Login nodes › Resources** (`?tab=resources`; `?tab=io` opens it too) | `node`, `resources`, `io_process` | *Login node health* (`src/tabs/NodeHealth.tsx`), the node tier's newest snapshot of each host; then the window over time, on one zoom (`src/tabs/LiveCharts.tsx`): *Over the window* (CPU and memory), *Login node response* (`node.series`, `src/tabs/NodeResponse.tsx`) and *More over time* (runqueue wait, D-state, major faults, disk, network, Slurm checks and jobs, one at a time); then the worst individual processes; disk read and written by tool, on one scale; where the network bytes went (*Network bytes*, its endpoints); I/O per user. *More over time* and the three I/O panels start [folded](#folded-panels). The per-class tables behind them are on **Internal** |
-| **Login nodes › Risks** (`?tab=risk`) | `risk` | the sections the site's [risk profile](../risk-profiles/README.md) lays out, by default build and interpreter CPU on the login node, commands that should not run there, and credentials on command lines (counted, never shown); then *Rules in effect*, [folded](#folded-panels) |
-| **HPC** (`?tab=slurm`; `?tab=hpc` opens it too) | `slurm`, `submits` (`/api/live`) | *Abnormal Slurm activity* (`src/tabs/SlurmTab.tsx`), each rule worded from the threshold the service sends with it, each class's count of the sessions that broke it, then every such session with its own numbers as evidence; then sessions at the scheduler, how each class uses it, refused submissions, the latest submissions, the two between [folded](#folded-panels); its two series, queue checks and jobs submitted, are in Resources' *More over time*, as the two plates' tips say. Gone where `slurm.enabled` is false |
-| **Ask LLM** (`?tab=chat`) | `/api/ask`, `/api/ask/{job}`, `/api/suggestions/done` | a question about the window, its answer's citations linking to the panels it read (`src/lib/cites.ts`); *Suggestions for the operator*, one marked done kept for every reader (`src/tabs/ChatTab.tsx`). Gone where the site has not turned `ask` on, as HPC is without Slurm |
-| **Internal** | `resources`, `io_process` | panels not settled yet, and the detail behind the operator tabs: per-process distributions, faults, delays and D-state (`not measured` where unread), requested against disk bytes, I/O distributions |
-| **Feeds** | `/api/feeds`, `/api/collectors` (every 20 s), `/api/config` | *Collectors*, each login node's collector and how its runs ended; *Feeds*, each one's configured **vs** resolved path, status, newest record against its own `max_age_s`, files and notice; *Startup read* and *Configuration*, each resolved setting and where it came from, both [folded](#folded-panels) |
+| **Summary** (`?tab=summary`; the bare address) | `GET /api/status`; the panels and sessions the shell holds | four questions, at most two numbers each ([above](#summary-the-first-screen)): is collection healthy, who runs agents and how much, is anything risky, is a login node struggling; each card links to where it is broken down |
+| **Live** | `WS /ws`, `GET /api/live`, `/api/panels?window_min=` | *Needs attention* (`src/tabs/Attention.tsx`): what the service already flags, each linking to its panel, and every source it could not check named, never read as an all-clear; one row of plates over the window; the rate of processes exited, per minute in a window of up to an hour and per 5 minutes in a longer one (`src/lib/rate.ts`), the one time series the tab keeps; *Who uses what* (`src/tabs/OverviewTab.tsx`; `?tab=overview` lands on it); *Active users* (`src/tabs/LiveUsers.tsx`); the login nodes right now. The window's other series are on Resources, and per-day use is Trend's |
+| **Usage › Trend** (`?tab=trend`) | `/api/trend?days=&by=` | each class's use over the long run, never the window and not narrowed by the filter, so the window picker is not shown: *Over the year*, from the roll-up table the service writes as it ingests (`rc_dashboard/rollup.py`) -- processes and CPU a day, users, users of each agent -- by day, week or month over 30 days to a year, a stretch with no record a hole; and *Each week* (or day, or month), the same as a table, [folded](#folded-panels). How the lines are read is in the tips of the table's pill and each chart's label. The one place for per-day use (`src/tabs/TrendTab.tsx`) |
+| **Users** | `/api/users`, `/api/user?name=` | every user with an agent session in the window (`src/tabs/UsersTab.tsx`), one row each, opening the user's **portrait** (`?portrait=`): their figure, drawn from their numbers (`src/components/PortraitFigure.tsx`), how they leverage agents, the numbers and rules behind it, and every session, each opening its process tree under the portrait (`?traj=`), whose *all their sessions →* opens the Sessions tab's list narrowed to them (`?tuser=`). The service holds every threshold (`rc_dashboard/portraits.py`); the page words what it counted (`src/lib/portraits.ts`) |
+| **Agents › Agents** (`?tab=agents`; `?tab=cascades` opens it too) | `cascades`, `tool_mix` | every agent tree, by user or as one list (`src/tabs/AgentsTab.tsx`), agents with **subagents** kept apart from **hosted** sessions; per agent, **Workspace & blast radius**, alone or with its subagents: where its processes ran and the bytes they moved (measured), the paths its command lines named (inferred, drawn dashed), writes and deletes outside its start folder; depth and fan-out; **Tool mix** and **Top tools** (`src/tabs/ToolPanels.tsx`); *Commands that failed* (`src/tabs/ExitsPanel.tsx`); Top tools and Commands that failed start [folded](#folded-panels) |
+| **Agents › Sessions** (`?tab=sessions`; `?tab=trajectories` opens it too) | `/api/trajectories?rank=&window_min=` | the Sessions sub-tab (`src/tabs/TrajectoriesTab.tsx`), re-read every 5 s while it is open, its first session open beside the list until one is picked: sessions ranked by a switcher that only reorders, each row a band of its phases and a line naming its tasks ([below](#sessions-tasks-phases-and-processes)); a row opens the **inspector** (`/api/trajectory`, `?traj=`; `src/tabs/OpenSession.tsx`, which the Users tab opens too): who ran the session and what it came to, **What it did**, then **Processes**, read oldest or newest first, with every bound of the read stated |
+| **Risk › Security** (`?tab=security`; `?tab=sandbox` opens it too) | `sandbox`, `risk`, `cascades` | *Security checks* (`src/tabs/SecurityTab.tsx`) on launch, confinement, exposure and reach, each with its share of what its axis could judge and a link to its panel, and no threshold of its own: a check that found none is a ring, one not made (its panel not in, or the agent class filtered out) a dashed ring and the reason. Then what is behind the checks, each panel [folded](#folded-panels) until a check's *see →* or its title opens it: the **sandbox** panels (`src/tabs/SandboxTab.tsx`), and *Writes outside the start folder*, by kind of place, the most alarming first (`src/lib/places.ts`), then by user; those paths are read from command text, not measured |
+| **Usage › Login nodes** (`?tab=resources`; `?tab=io` opens it too) | `node`, `resources`, `io_process` | *Login node health* (`src/tabs/NodeHealth.tsx`), the node tier's newest snapshot of each host; then the window over time, on one zoom (`src/tabs/LiveCharts.tsx`): *Over the window* (CPU and memory), *Login node response* (`node.series`, `src/tabs/NodeResponse.tsx`) and *More over time* (runqueue wait, D-state, major faults, disk, network, Slurm checks and jobs, one at a time); then the worst individual processes; disk read and written by tool, on one scale; where the network bytes went (*Network bytes*, its endpoints); I/O per user. *More over time* and the three I/O panels start [folded](#folded-panels). The per-class tables behind them are on **Internal** |
+| **Risk › Site rules** (`?tab=risk`) | `risk` | the sections the site's [risk profile](../risk-profiles/README.md) lays out, by default build and interpreter CPU on the login node, commands that should not run there, and credentials on command lines (counted, never shown); then *Rules in effect*, [folded](#folded-panels) |
+| **Usage › HPC** (`?tab=slurm`; `?tab=hpc` opens it too) | `slurm`, `submits` (`/api/live`) | *Abnormal Slurm activity* (`src/tabs/SlurmTab.tsx`), each rule worded from the threshold the service sends with it, each class's count of the sessions that broke it, then every such session with its own numbers as evidence; then sessions at the scheduler, how each class uses it, refused submissions, the latest submissions, the two between [folded](#folded-panels); its two series, queue checks and jobs submitted, are in Login nodes' *More over time*, as the two plates' tips say. Gone where `slurm.enabled` is false |
+| **System › Internal** (`?tab=internal`; in the rail where `ui.show_internal`) | `resources`, `io_process` | panels not settled yet, and the detail behind the operator tabs: per-process distributions, faults, delays and D-state (`not measured` where unread), requested against disk bytes, I/O distributions |
+| **System › Feeds** (`?tab=feeds`) | `/api/feeds`, `/api/collectors` (every 20 s), `/api/config` | *Collectors*, each login node's collector and how its runs ended; *Feeds*, each one's configured **vs** resolved path, status, newest record against its own `max_age_s`, files and notice; *Startup read* and *Configuration*, each resolved setting and where it came from, both [folded](#folded-panels) |
 
 ### Sessions: tasks, phases, and processes
 
@@ -353,10 +421,10 @@ five failed attempts in a row it also polls every 15 s for what the socket would
 socket up for 75 s resets the wait and ends the polling: a proxy that accepts the upgrade and
 drops it soon after would otherwise be knocked on every second. A socket not open within 15 s, or
 silent for 75 s once open (the service sends `feeds` every 30 s), is closed and replaced. The
-transport is always named, at the rail's foot (`updates streaming` / `every 15 s` /
-`connecting…` / `disconnected`) and in the header's pill (`live` / `refreshing every 15 s` /
-`connecting…` / `disconnected · retrying`): a frozen chart that looks live is worse than one
-labelled as polled. A `rebuilt` frame re-reads `/api/panels`, and a `feeds` frame supersedes the
+transport is always named, at the rail's foot (`streaming` / `every 15 s` / `connecting…` /
+`disconnected`, then how long ago the last update came) and in the header's pill (`live` /
+`refreshing every 15 s` / `connecting…` / `disconnected · retrying`): a frozen chart that looks
+live is worse than one labelled as polled. A `rebuilt` frame re-reads `/api/panels`, and a `feeds` frame supersedes the
 REST feeds report. The header's refresh asks for everything again: the live frame, the windows,
 the feeds, the panels and the sessions.
 
@@ -367,8 +435,12 @@ the tab, the window (`win`), the session rank, the inspected session (`traj`, on
 under a portrait, closed by going to another tab; `tfrom` once a read was continued past its budget,
 `torder=newest`), the user the Agents tab's list of sessions is narrowed to (`tuser`), and the open
 portrait (`portrait`). The page-wide filters are `class`, `user` and `atype`, each repeatable
-(`agent_type` is still read). `src/lib/filters.ts` owns the one serialisation (`urlQuery`). A link
-to the Search & export tab, since removed (`?tab=events`), opens Live.
+(`agent_type` is still read). `src/lib/filters.ts` owns the one serialisation (`urlQuery`), which
+always writes the tab. The bare address, with no key at all, opens Summary, the first tab. A link
+with no `tab` but the page's other keys (`class`, which every link the page writes carries, `win`,
+`user`, …) was written while Live was the first tab, and opens Live, as it always did (`parseUrl`).
+A tab that is not there, such as the Search & export tab, since removed (`?tab=events`), opens
+Summary.
 
 ## Known gaps
 

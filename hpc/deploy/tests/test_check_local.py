@@ -96,10 +96,84 @@ class TestStartChecks(unittest.TestCase):
         os.symlink(real, self.tmpd)
         self.assertEqual(self.run_check("--dirs-only"), 13)
 
+    def test_the_copys_folders_are_judged_where_they_are(self):
+        """data/mirror and its .state are pull.py's to make, as PRIVATE_TREE says, so a
+        start check does not make them; where they are, a link is refused, as for data/:
+        pull.py would take it for the folder, and the copy and its chmod would land
+        outside the deployment's folder. The message names the folder."""
+        self.assertEqual(self.run_check("--dirs-only"), 0)
+        mirror = os.path.join(self.tmpd, "data", "mirror")
+        self.assertFalse(os.path.exists(mirror))
+        self.assertEqual(self.run_check("--base-ok"), 0)
+        elsewhere = os.path.join(self.tmp, "elsewhere")
+        os.mkdir(elsewhere, 0o700)
+        os.symlink(elsewhere, mirror)
+        for flag in ("--dirs-only", "--base-ok"):
+            self.assertEqual(self.run_check(flag), 13, flag)
+            self.assertIn("UNSAFE %s " % mirror, self.err)
+        os.unlink(mirror)
+        os.mkdir(mirror, 0o700)
+        os.symlink(elsewhere, os.path.join(mirror, ".state"))
+        self.assertEqual(self.run_check("--base-ok"), 13)
+        self.assertIn("UNSAFE %s/.state " % mirror, self.err)
+        os.unlink(os.path.join(mirror, ".state"))
+        os.mkdir(os.path.join(mirror, ".state"), 0o755)
+        self.assertEqual(self.run_check("--base-ok"), 13, "an open .state")
+        os.chmod(os.path.join(mirror, ".state"), 0o700)
+        self.assertEqual(self.run_check("--base-ok"), 0)
+        self.assertEqual(self.run_check("--dirs-only"), 0)
+        self.not_private()
+        os.chmod(os.path.join(mirror, ".state"), 0o750)
+        self.assertEqual(self.run_check("--base-ok"), 0, "open is the user's business then")
+        os.rmdir(os.path.join(mirror, ".state"))
+        os.symlink(elsewhere, os.path.join(mirror, ".state"))
+        self.assertEqual(self.run_check("--base-ok"), 13, "a link is not, even then")
+
+    def test_a_link_at_a_nodes_folder_is_refused(self):
+        """In the flat layout each node's copy goes to data/mirror/<node>, rsync's
+        destination, which it follows: a link there would take that node's copy outside
+        the deployment's folder. A plain file there redirects nothing, and is left alone."""
+        self.assertEqual(self.run_check("--dirs-only"), 0)
+        mirror = os.path.join(self.tmpd, "data", "mirror")
+        os.mkdir(mirror, 0o700)
+        os.mkdir(os.path.join(mirror, "node01"), 0o700)
+        with open(os.path.join(mirror, "notes.txt"), "w") as fh:
+            fh.write("a file\n")
+        self.assertEqual(self.run_check("--base-ok"), 0)
+        elsewhere = os.path.join(self.tmp, "elsewhere")
+        os.mkdir(elsewhere, 0o700)
+        os.symlink(elsewhere, os.path.join(mirror, "node02"))
+        for flag in ("--dirs-only", "--base-ok"):
+            self.assertEqual(self.run_check(flag), 13, flag)
+            self.assertIn("UNSAFE %s " % os.path.join(mirror, "node02"), self.err)
+        os.unlink(os.path.join(mirror, "node02"))
+        os.chmod(os.path.join(mirror, "node01"), 0o755)
+        self.assertEqual(self.run_check("--base-ok"), 13, "an open node folder")
+        self.assertIn("UNSAFE %s " % os.path.join(mirror, "node01"), self.err)
+
+    def test_the_copys_folders_are_judged_by_both_checks_and_when_not_private(self):
+        """A linked .state stops --dirs-only as it stops --base-ok; and with
+        PRIVATE_TREE=false a linked data/mirror is still refused."""
+        self.assertEqual(self.run_check("--dirs-only"), 0)
+        mirror = os.path.join(self.tmpd, "data", "mirror")
+        elsewhere = os.path.join(self.tmp, "elsewhere")
+        os.mkdir(elsewhere, 0o700)
+        os.mkdir(mirror, 0o700)
+        os.symlink(elsewhere, os.path.join(mirror, ".state"))
+        self.assertEqual(self.run_check("--dirs-only"), 13)
+        self.assertIn("UNSAFE %s/.state " % mirror, self.err)
+        os.unlink(os.path.join(mirror, ".state"))
+        os.rmdir(mirror)
+        self.not_private()
+        os.symlink(elsewhere, mirror)
+        for flag in ("--dirs-only", "--base-ok"):
+            self.assertEqual(self.run_check(flag), 13, flag)
+            self.assertIn("UNSAFE %s " % mirror, self.err)
+
     def not_private(self):
-        """site.env's PRIVATE_TREE=false, as deploy.sh renders it into etc/stream.json."""
-        with open(os.path.join(self.etc, "stream.json"), "w") as fh:
-            json.dump({"private": False}, fh)
+        """site.env's PRIVATE_TREE=false, as deploy.sh renders it into etc/kit.env."""
+        with open(os.path.join(self.etc, "kit.env"), "w") as fh:
+            fh.write("PRIVATE_TREE=no\n")
 
     def test_open_folders_pass_when_not_private(self):
         """PRIVATE_TREE=false (a host only the team can log in to): modes and ACLs are the user's
@@ -127,6 +201,77 @@ class TestStartChecks(unittest.TestCase):
         self.assertEqual(self.run_check("--auth-set"), 15)
         with open(p, "w") as fh:
             fh.write("RC_DASH_PASSWORD_HASH=scrypt$16384$8$1$c2FsdA$aGFzaA\n")
+        self.assertEqual(self.run_check("--auth-set"), 0)
+
+    def test_auth_set_reads_values_as_systemd_does(self):
+        """One pair of matching quotes, and the blanks around the value, come off."""
+        p = os.path.join(self.etc, "auth.env")
+        for line in ("RC_DASH_PASSWORD_HASH='scrypt$16384$8$1$c2FsdA$aGFzaA'",
+                     'RC_DASH_PASSWORD_HASH="scrypt$16384$8$1$c2FsdA$aGFzaA"',
+                     "RC_DASH_PASSWORD_HASH=  scrypt$16384$8$1$c2FsdA$aGFzaA  "):
+            with open(p, "w") as fh:
+                fh.write(line + "\n")
+            self.assertEqual(self.run_check("--auth-set"), 0, line)
+        for line in ("RC_DASH_PASSWORD_HASH='scrypt$16384$8$1$c2FsdA$aGFzaA\"",
+                     "RC_DASH_PASSWORD_HASH=scrypt$x$y", "RC_DASH_PASSWORD_HASH=''"):
+            with open(p, "w") as fh:
+                fh.write(line + "\n")
+            self.assertEqual(self.run_check("--auth-set"), 15, line)
+        self.assertNotIn("scrypt$x$y", self.err)
+
+    def test_auth_set_takes_the_hash_file(self):
+        """etc/password.hash, which password.sh writes and the dashboard reads again
+        when it changes, or the file auth.env names."""
+        h = os.path.join(self.etc, "password.hash")
+        with open(h, "w") as fh:
+            fh.write("'scrypt$16384$8$1$c2FsdA$aGFzaA'\n")
+        self.assertEqual(self.run_check("--auth-set"), 0)
+        with open(h, "w") as fh:
+            fh.write("garbage\n")
+        self.assertEqual(self.run_check("--auth-set"), 15)
+        self.assertIn(h, self.err)
+        other = os.path.join(self.tmp, "elsewhere.hash")
+        with open(other, "w") as fh:
+            fh.write("scrypt$16384$8$1$c2FsdA$aGFzaA\n")
+        with open(os.path.join(self.etc, "auth.env"), "w") as fh:
+            fh.write("RC_DASH_PASSWORD_HASH_FILE=%s\n" % other)
+        self.assertEqual(self.run_check("--auth-set"), 0)
+
+    def test_auth_set_reads_the_hash_file_as_the_dashboard_does(self):
+        """Blank lines and `#` lines passed over, the blanks and one pair of quotes
+        around the hash taken off (auth.read_hash_file). Read as its first line alone, a
+        file the dashboard accepts failed the check (15), and keep-running.sh, which
+        runs it before every start, never started the dashboard."""
+        h = os.path.join(self.etc, "password.hash")
+        for text in ("# made by new-password\nscrypt$16384$8$1$c2FsdA$aGFzaA\n",
+                     "\n\n  'scrypt$16384$8$1$c2FsdA$aGFzaA'  \n\n",
+                     "#a\n\n# b\n\"scrypt$16384$8$1$c2FsdA$aGFzaA\""):
+            with open(h, "w") as fh:
+                fh.write(text)
+            self.assertEqual(self.run_check("--auth-set"), 0, text)
+        # and as it refuses: no hash, or two lines
+        for text in ("# only a comment\n\n",
+                     "scrypt$16384$8$1$c2FsdA$aGFzaA\nscrypt$16384$8$1$c2FsdA$aGFzaA\n"):
+            with open(h, "w") as fh:
+                fh.write(text)
+            self.assertEqual(self.run_check("--auth-set"), 15, text)
+
+    def test_auth_set_asks_the_dashboards_parser_where_the_venv_is(self):
+        """With a release and its venv, rc_dashboard.auth.parse_hash judges the hash,
+        and its reason is the one given."""
+        os.makedirs(os.path.join(self.root, "venv", "bin"))
+        os.makedirs(os.path.join(self.root, "current", "dashboard"))
+        py = os.path.join(self.root, "venv", "bin", "python")
+        with open(py, "w") as fh:
+            fh.write('#!/bin/bash\nread -r h\n[ "$h" = good ] && exit 0\necho "a field of the hash '
+                     'does not parse"\nexit 1\n')
+        os.chmod(py, 0o700)
+        with open(os.path.join(self.etc, "auth.env"), "w") as fh:
+            fh.write("RC_DASH_PASSWORD_HASH=scrypt$16384$8$1$c2FsdA$aGFzaA\n")
+        self.assertEqual(self.run_check("--auth-set"), 15)
+        self.assertIn("a field of the hash does not parse", self.err)
+        with open(os.path.join(self.etc, "auth.env"), "w") as fh:
+            fh.write("RC_DASH_PASSWORD_HASH=good\n")
         self.assertEqual(self.run_check("--auth-set"), 0)
 
     def port_free_while_listening(self, **env):

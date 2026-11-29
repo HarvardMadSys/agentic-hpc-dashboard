@@ -26,6 +26,21 @@ export function isConfigLeaf(n: ConfigNode): n is ConfigLeaf {
   return !!n && typeof n === 'object' && '_value' in n && '_origin' in n;
 }
 
+/** How the reader of this page got in: `/api/config`'s `_meta.auth._value`, with
+ *  `_origin` `request` (rc_dashboard/auth.py `reader`). Through the site's single
+ *  sign-on, a proxy in front of the service (`proxy`); with the dashboard's own
+ *  password (`password`); or neither, on a page served open (`open`). */
+export type AuthMethod = 'proxy' | 'password' | 'open';
+export interface AuthInfo {
+  method: AuthMethod;
+  /** the user the proxy named; null unless `method` is `proxy` */
+  user: string | null;
+  /** where Sign out goes when the proxy signed the reader in
+   *  (`server.auth.proxy_logout_url`); null otherwise, and then, under the proxy,
+   *  no Sign out. After the password, Sign out is the service's own form. */
+  logout_url: string | null;
+}
+
 /* ----------------------------------------------------------------- feeds */
 
 export type FeedStatus = 'ok' | 'stale' | 'empty' | 'missing';
@@ -59,8 +74,20 @@ export interface FeedReport {
   synthetic_hosts?: string[];
   /** the eBPF tier: its sealed day-files kept as Parquet (rc_dashboard/history.py) */
   history?: HistoryStatus;
+  /** every folder the service looked in for this feed, and what it found there
+   *  (rc_dashboard/feeds.py; the same lines as `check-feeds`) */
+  candidates?: FeedCandidate[];
 }
 export type FeedsResponse = Record<string, FeedReport>;
+
+export interface FeedCandidate {
+  path: string;
+  /** found: holds day-files; empty: there, but none; missing: no such folder;
+   *  denied: the service's account may not read it */
+  state: 'found' | 'empty' | 'missing' | 'denied';
+  /** e.g. "12 files", or who may read a denied folder */
+  note: string | null;
+}
 
 /** The history store: a Parquet copy of every sealed (`.jsonl.gz`) day-file of
  *  the eBPF tier, made in the background. A selective read of a sealed file --
@@ -118,6 +145,18 @@ export interface CollectorRun {
   kernel: string | null;
   bcc: string | null;
   schema_version: number | null;
+  /** the collector's own version, from its `meta` record (`ebpfm version`); null from a collector too old to say */
+  collector_version?: string | null;
+}
+
+/** How a host's files reach the dashboard where they are copied (rc_dashboard
+ *  status: deploy/fleet/pull.py's state, which both kits copy with): a copy that
+ *  failed is not a collector that stopped. */
+export interface CollectorTransport {
+  kind: 'rsync';
+  ok: boolean;
+  last_ok_age_s: number | null;
+  error: string | null;
 }
 
 export type CollectorVerdict = 'ok' | 'degraded' | 'stopped' | 'silent' | 'unknown';
@@ -146,6 +185,8 @@ export interface CollectorHost {
   files: Partial<Record<'ebpf' | 'ebpf_node', CollectorTierFiles>>;
   /** its records were written by the demo (rc_dashboard/demo), not by a collector */
   synthetic?: boolean;
+  /** where its files are copied to the dashboard, the copy's own state; null or absent where they are read in place */
+  transport?: CollectorTransport | null;
 }
 
 export interface CollectorsResponse {
@@ -153,6 +194,28 @@ export interface CollectorsResponse {
   tiers: Record<'ebpf' | 'ebpf_node', Partial<FeedReport>>;
   now: number;
   backfill: BackfillStatus | null;
+}
+
+/* ---------------------------------------------------------------- status */
+
+/** `GET /api/status` (rc_dashboard/status.py): is the collection working, per
+ *  host -- the collector's verdict (health.py, the Feeds tab's Collectors), its
+ *  newest record per tier, the copy that brings its files -- rolled up into one
+ *  level. What `rc-dashboard status --json` prints; a null is a value nobody
+ *  measured, never 0. */
+export type StatusLevel = 'ok' | 'warn' | 'crit';
+export interface StatusHost {
+  host: string;
+  verdict: CollectorVerdict;
+  heartbeat_age_s: number | null;
+  newest_age_s: { ebpf: number | null; ebpf_node: number | null };
+  transport: CollectorTransport | null;
+}
+export interface StatusDoc {
+  level: StatusLevel;
+  /** each problem in words, the worst first as they were found */
+  why: string[];
+  hosts: StatusHost[];
 }
 
 /* ---------------------------------------------------------- panel envelope */
@@ -260,7 +323,15 @@ export interface WindowStatus {
   drift_s: number | null;
   drift_budget_s: number;
   live_records: number;
+  /** Records the tail read during the build, let go from its full hold and not
+   *  read by the build: missing from the view until it is built again. Past
+   *  `LET_GO_CAP` let go in one build, each one let go after is counted as it
+   *  goes, read by the build or not: the count is then an upper bound. */
   replay_dropped: number;
+  /** While a build runs, what the tail read since it began and holds for it:
+   *  `held` whole (records and the tail's notices), and the records `let_go`
+   *  past `REPLAY_CAP` so far, judged as the build installs. Null otherwise. */
+  replay_hold?: { held: number; let_go: number } | null;
   covers_note?: string;
   /** Where these reducers came from. A `snapshot` view was saved by an earlier
    *  build -- `built_at` is that build's -- and caught up from the day-files. */
@@ -2212,118 +2283,6 @@ export interface RiskPanel extends PanelEnvelope {
     undercount?: string;
   };
   totals?: { events: number; cpu_s: number };
-}
-
-/* ------------------------------------------------------------------ ask */
-
-/** The agent behind "Chat with LLM", and whether it can run on this host. */
-export interface AskInfo {
-  enabled: boolean;
-  agent: string;
-  model: string | null;
-  command: string;
-  available: boolean;
-  error: string | null;
-  timeout_s: number;
-}
-
-/** Part of one panel's data, as the service keys it: a window panel
- * (`tool_mix`, `risk`, ...) or some of its fields, the live tier's small
- * sections (`live`: now, users, hosts, submits), or the ranked sessions
- * (`trajectories`, by `rank`). */
-export interface AskPart {
-  panel: string;
-  keys?: string[];
-  rank?: string;
-}
-/** What a question is about: one panel's parts, or one session. Omitted, it is
- * the whole window. `title` and `tab` are what the page calls the panel. */
-export type AskContext =
-  | { parts: AskPart[]; title?: string; tab?: string; classes?: string[] }
-  | { session: string; title?: string }
-  /** the operator's suggestions: the whole window on screen, one fixed question */
-  | { suggest: true; classes?: string[] };
-/** One thing the cluster operator could do, as the model put it, checked by
- * the service (ask.parse_suggestions). */
-export interface OperatorSuggestion {
-  priority: 'high' | 'medium' | 'low';
-  title: string;
-  action: string | null;
-  evidence: string | null;
-  /** the accounts it concerns, as the page names them */
-  users: string[];
-  /** where on the page it shows, and the tab that is (null when not known) */
-  panel: string | null;
-  tab: string | null;
-}
-/** A suggestion an operator marked done, as the service kept it. */
-export interface DoneSuggestion extends OperatorSuggestion {
-  id: string;
-  /** the answer it came from, and its place in it */
-  job: string;
-  index: number;
-  window: string | null;
-  /** epoch seconds */
-  done_at: number;
-}
-export interface DoneList {
-  /** newest first */
-  items: DoneSuggestion[];
-}
-/** One question, as the service runs it. */
-export interface AskJob {
-  id: string;
-  state: 'queued' | 'running' | 'done' | 'error';
-  question: string;
-  window: string;
-  /** the panel or session it was asked about; null for the whole window */
-  about?: string | null;
-  /** epoch seconds it was asked at */
-  submitted?: number;
-  /** a "suggest actions" answer, read; null when it could not be */
-  suggestions?: { summary: string | null; suggestions: OperatorSuggestion[] } | null;
-  agent: string;
-  model: string | null;
-  progress: string | null;
-  answer: string | null;
-  error: string | null;
-  elapsed_s: number;
-  snapshot_kb: number;
-  /** what each ref the answer cites was (ask.Asker._cites); null until answered,
-   *  absent from a job asked before citations */
-  cites?: Record<string, AskCite> | null;
-  /** what the question was read over, so a citation opens the page on it */
-  view?: AskView | null;
-}
-
-/** A moment of one session's tree to open the inspector at. */
-export interface CiteJump {
-  t: number;
-  by: 'start' | 'end';
-  pid?: number | null;
-  zoom?: [number, number];
-}
-
-/** One cited ref: where it sits in the snapshot, what the model saw of it (its
- *  refs taken out, a long list said as a count; an outline's line is the line),
- *  and the hints that open it -- a session, or a moment of this session. */
-export interface AskCite {
-  path: (string | number)[];
-  data: unknown;
-  go: { sid?: string | null; jump?: CiteJump } | null;
-  /** for a part of a row that names no one (a folder an agent read): who the
-   *  row above it is -- its user, host, pid, agent type, class */
-  of?: Record<string, unknown> | null;
-}
-
-/** The window, filter, classes, and session a question was read over, in the
- *  page's own URL keys. No filter is no filter, not "whatever is on screen". */
-export interface AskView {
-  window_min: number | null;
-  users: string[];
-  atypes: string[];
-  cls: string[] | null;
-  sid: string | null;
 }
 
 /* ------------------------------------------------- every command behind I/O

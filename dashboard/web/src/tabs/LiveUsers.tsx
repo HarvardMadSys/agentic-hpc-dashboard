@@ -616,7 +616,7 @@ function Stream({ events, depth, watched, cls, q, who, keep }: {
         </span>
         <HostPicker hosts={hosts} host={host} setHost={setHost} />
         {depth != null && (
-          <span className="nm" data-tip={`a filter picks among the newest exits of every ${nodes.one} and user, so it can show fewer than asked`}>
+          <span className="nm" data-tip={`a filter picks among the newest events of every ${nodes.one} and user, so it can show fewer than asked`}>
             {narrowed ? `${fint(on.length)} of ` : ''}the newest {fint(events.length)} exited processes held
             {events.length < depth ? ` (at most ${fint(depth)})` : ''}
           </span>
@@ -694,7 +694,8 @@ export function UsersPanel({
   const [run, setRun] = useState<string | null>(null);
   const fallback = knownCols(defaultCols ?? []);
   const [cols, setCols] = useState<ColKey[]>(() => loadCols(fallback.length ? fallback : DEFAULT_COLS));
-  const sort = useSort<ColKey | 'user'>('user', 'asc');
+  // the most recently active first: an operator opens this table to see who is busy now
+  const sort = useSort<ColKey | 'user'>('last');
   const cascades = pick<Cascades>(P, 'cascades', 'ebpfm');
 
   // the frame holds the busiest rows only: past them, the server searches
@@ -885,7 +886,6 @@ export const ActiveUsers = memo(function ActiveUsers(props: UsersProps & { goto?
     <Panel
       id="live-users"
       title="Active users"
-      ask={[{ panel: 'live', keys: ['users'] }]}
       span
       live
       feed="live"

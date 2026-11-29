@@ -4,7 +4,8 @@
 # ROOT is the deployment's folder (site.env's DASH_ROOT), which holds everything, and
 # PYTHON (site.env's DASH_PYTHON, python3 if not given) makes the venv. Installs the
 # release, moves `current` to it, installs the settings deploy.sh rendered and the tmux
-# unit, keeps etc/auth.env, and starts the session (or restarts it with RESTART=1).
+# unit, keeps etc/auth.env and etc/password.hash, notes the release in
+# releases/.history (rollback.sh), and starts the session (or restarts it with RESTART=1).
 set -euo pipefail
 umask 077
 if [ $# -lt 4 ] || [ $# -gt 5 ] || [ -z "$4" ]; then
@@ -14,11 +15,11 @@ fi
 sha=$1 first=$2 restart=$3 R=$4 py=${5:-python3}
 inc=$R/incoming/$sha
 rel=$R/releases/$sha
-# site.env's PRIVATE_TREE, in the stream.json this release ships. "no" (a host that only
-# the team can log in to): the modes and ACLs the user set stay as they are; only etc/,
+# site.env's PRIVATE_TREE, in the kit.env this release ships. "no" (a host that only the
+# team can log in to): the modes and ACLs the user set stay as they are; only etc/,
 # which holds the secrets, is made 700.
-private=$(python3 -c 'import json,sys; print("no" if json.load(open(sys.argv[1])).get("private") is False else "yes")' \
-          "$inc/stream.json" 2>/dev/null || echo yes)
+private=$(sed -n 's/^PRIVATE_TREE=//p' "$inc/kit.env" 2>/dev/null | tail -n 1)
+[ "$private" = no ] || private=yes
 mkdir -p "$R/releases" "$R/etc" "$HOME/.config/systemd/user"
 if [ "$private" = yes ]; then
   chmod 700 "$R" "$R/releases" "$R/etc"
@@ -70,8 +71,18 @@ fi
 
 ln -sfn "releases/$sha" "$R/current.new"
 mv -T "$R/current.new" "$R/current"
+# Which release came before which, for rollback.sh.
+printf '%s %s\n' "$sha" "$(date '+%F %T')" >> "$R/releases/.history"
 
-install -m 600 "$inc/stream.json" "$R/etc/stream.json"
+# The copy's settings (pull.py), and what the kit's scripts read. An etc/stream.json from
+# the stream this replaced stays: a rollback to a release before it reads it again.
+install -m 600 "$inc/fleet.env" "$R/etc/fleet.env"
+install -m 600 "$inc/kit.env" "$R/etc/kit.env"
+if [ -e "$R/TRIPPED" ]; then
+  echo "note: $R/TRIPPED, where the stream before the copy stopped both processes, is no longer read;" \
+       "its reason is in $R/logs/rc-fleet-stream.log. Remove it once read (a rollback to a release" \
+       "before the copy would stop at it again)."
+fi
 install -m 600 "$inc/dashboard.config.json" "$R/etc/dashboard.config.json"
 [ -e "$R/etc/auth.env" ] || install -m 600 /dev/null "$R/etc/auth.env"
 # The session's windows run the kit's scripts by the path the unit named, through
@@ -88,24 +99,42 @@ fi
 install -m 600 "$inc/rc-tmux.service" "$HOME/.config/systemd/user/"
 systemctl --user daemon-reload
 systemctl --user enable rc-tmux.service >/dev/null 2>&1 || true
-# A session without its two windows (a deploy that stopped half way, or one someone
-# closed) must restart: a start would keep it as it is.
+# A session without its two windows (a deploy that stopped half way, one someone closed,
+# or one from before the copy replaced the stream, whose window was `stream`) must
+# restart: a start would keep it as it is.
 again=0
-for w in stream dashboard; do
+for w in copy dashboard; do
   tmux -L rc-dashboard list-panes -t "rc-dashboard:$w" >/dev/null 2>&1 || again=1
 done
+# pip writes executables and libraries with fixed modes (755, 711) whatever the umask;
+# owner-only everywhere keeps the hourly audit quiet and the tree private. Done before the
+# session starts: each window's start checks judge the folders (check-local.sh), and one
+# that an earlier release left open would stop both until the next hourly check. A walk
+# that does not finish (the running copy removes a file under it, as a sealed day's plain
+# twin goes) must not stop the deploy before the start, the copy's SIGHUP and linger:
+# what it left open, the start checks refuse and the hourly audit names.
+if [ "$private" = yes ]; then
+  chmod -R go-rwx "$R" || echo "note: chmod -R did not finish; the hourly check names what is still open"
+fi
 # Start the session (a no-op when it runs), then turn linger on, so it outlives this
 # login.
 if [ "$restart" = 1 ] || [ "$again" = 1 ]; then
   systemctl --user restart rc-tmux.service || echo "rc-tmux did not start; see check-local.sh"
 else
   systemctl --user start rc-tmux.service || echo "rc-tmux did not start; see check-local.sh"
+  # The running copy reads etc/fleet.env again on SIGHUP (pull.py's reload): a node added
+  # starts, one taken out stops, and nothing restarts. Its lock file holds its pid, which
+  # is signalled while it is still a pull.py loop: asked without taking the lock, which a
+  # copy starting this moment would find held and stop at.
+  pid=$(head -n 1 "$R/data/mirror/.state/pull.lock" 2>/dev/null || true)   # none yet: no copy has run
+  case $pid in
+    ''|*[!0-9]*) ;;
+    *)
+      if tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null | grep -q 'pull\.py .*loop'; then
+        kill -HUP "$pid" 2>/dev/null && echo "the copy reads its new settings (pid $pid)"
+      fi ;;
+  esac
 fi
 loginctl enable-linger 2>/dev/null || true
-# pip writes executables and libraries with fixed modes (755, 711) whatever the umask;
-# owner-only everywhere keeps the hourly audit quiet and the tree private.
-if [ "$private" = yes ]; then
-  chmod -R go-rwx "$R"
-fi
 rm -rf "$inc" 2>/dev/null || echo "note: could not remove $inc yet (NFS); harmless"
 echo "installed $sha"

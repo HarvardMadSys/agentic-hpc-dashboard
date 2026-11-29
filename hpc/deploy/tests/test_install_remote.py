@@ -5,8 +5,10 @@ import os
 import shutil
 import stat
 import subprocess
+import sys
 import tarfile
 import tempfile
+import time
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -50,7 +52,8 @@ class Rig(unittest.TestCase):
         buf = io.BytesIO()
         with tarfile.open(fileobj=buf, mode="w") as tar:
             for name, body in (("rc/dashboard/rc_dashboard/__init__.py", version),
-                               ("rc/hpc/fleet/fleet_stream.py", version)):
+                               ("rc/hpc/fleet/rsync_guard.py", version),
+                               ("rc/deploy/fleet/pull.py", version)):
                 data = body.encode()
                 info = tarfile.TarInfo(name)
                 info.size = len(data)
@@ -58,7 +61,8 @@ class Rig(unittest.TestCase):
         with open(os.path.join(inc, "release.tar"), "wb") as fh:
             fh.write(buf.getvalue())
         files = {"dist/index.html": version, "requirements.txt": "",
-                 "stream.json": "{}", "dashboard.config.json": '{"v": "%s"}' % version}
+                 "fleet.env": "FLEET_HOSTS=n1\n", "kit.env": "PRIVATE_TREE=yes\n",
+                 "dashboard.config.json": '{"v": "%s"}' % version}
         files["rc-tmux.service"] = unit
         for name, body in files.items():
             with open(os.path.join(inc, name), "w") as fh:
@@ -90,13 +94,45 @@ class TestInstall(Rig):
         for d in (self.r, os.path.join(self.r, "releases"), os.path.join(self.r, "etc")):
             self.assertEqual(stat.S_IMODE(os.stat(d).st_mode), 0o700, d)
 
+    def test_the_tree_is_private_before_the_session_starts(self):
+        """Each window's start checks judge the copy's folders (check-local.sh copy_ok):
+        a node folder an earlier release left open is closed before the session starts,
+        not after it, when both windows would already have stopped at their first check."""
+        self.payload()
+        node = os.path.join(self.r, "data", "mirror", "n1")
+        os.makedirs(node)
+        os.chmod(node, 0o755)
+        with open(os.path.join(self.bin, "systemctl"), "w") as fh:
+            fh.write('#!/bin/bash\necho "systemctl $*" >> "$STUB_LOG"\n'
+                     'case "$*" in *start*) stat -c "node folder %%a" "%s" >> "$STUB_LOG" ;; esac\n'
+                     'exit 0\n' % node)
+        self.install(windows="no")
+        self.assertIn("systemctl --user restart rc-tmux.service", self.calls())
+        self.assertIn("node folder 700", self.calls())
+        self.assertNotIn("node folder 755", self.calls())
+
+    def test_a_chmod_that_does_not_finish_does_not_stop_the_deploy(self):
+        """The running copy can remove a file while chmod -R walks the copy (a sealed day's
+        plain twin), and GNU chmod then exits 1. Under set -e that stopped the deploy
+        before the start, the copy's SIGHUP and linger; it is said, and the deploy goes on."""
+        self.payload()
+        with open(os.path.join(self.bin, "chmod"), "w") as fh:
+            fh.write('#!/bin/bash\nreal=$(PATH=/usr/bin:/bin command -v chmod)\n'
+                     '"$real" "$@"; rc=$?\n[ "$1" = -R ] && exit 1\nexit $rc\n')
+        os.chmod(os.path.join(self.bin, "chmod"), 0o700)
+        out = self.install(windows="no")
+        self.assertIn("chmod -R did not finish", out)
+        self.assertIn("systemctl --user restart rc-tmux.service", self.calls())
+        self.assertIn("loginctl enable-linger", self.calls())
+        self.assertIn("installed %s" % SHA, out)
+
     def test_modes_are_left_alone_when_not_private(self):
         """PRIVATE_TREE=false: a deploy keeps the modes and ACLs the user set (an ACL that
         lets one more account read the copy, say). etc/, which holds the secrets, is still
         700."""
         self.payload()
-        with open(os.path.join(self.r, "incoming", SHA, "stream.json"), "w") as fh:
-            fh.write('{"private": false}')
+        with open(os.path.join(self.r, "incoming", SHA, "kit.env"), "w") as fh:
+            fh.write("PRIVATE_TREE=no\n")
         data = os.path.join(self.r, "data")
         os.mkdir(data)
         f = os.path.join(data, "shared.jsonl")
@@ -120,7 +156,78 @@ class TestInstall(Rig):
         self.assertTrue(os.path.exists(os.path.join(rel, "dist", "index.html")))
         cfg = os.path.join(self.r, "etc", "dashboard.config.json")
         self.assertEqual(stat.S_IMODE(os.stat(cfg).st_mode), 0o600)
+        # the copy's settings (pull.py) and the kit's own, the dashboard's and the copy's
+        # code in the release
+        for name in ("fleet.env", "kit.env"):
+            p = os.path.join(self.r, "etc", name)
+            self.assertEqual(stat.S_IMODE(os.stat(p).st_mode), 0o600, name)
+        self.assertTrue(os.path.exists(os.path.join(rel, "deploy", "fleet", "pull.py")))
         self.assertFalse(os.path.exists(os.path.join(self.r, "incoming", SHA)))
+
+    def test_the_streams_settings_stay_for_a_rollback(self):
+        """A deployment from before the copy holds etc/stream.json: a rollback to a release
+        from before it reads that file again, so the deploy that brings the copy keeps it."""
+        os.makedirs(os.path.join(self.r, "etc"))
+        old = os.path.join(self.r, "etc", "stream.json")
+        with open(old, "w") as fh:
+            fh.write('{"hosts": {}}')
+        self.payload()
+        self.install()
+        with open(old) as fh:
+            self.assertEqual(fh.read(), '{"hosts": {}}')
+
+    def test_the_running_copy_reads_its_new_settings(self):
+        """A deploy with no restart (add-node's) signals the copy whose pid pull.py's lock
+        holds, while that pid is still a pull.py loop: pull.py reads etc/fleet.env again on
+        SIGHUP. With a restart, a gone process, or a pid now another program's, nothing is
+        signalled, and the lock is never taken, so a copy starting then is not stopped."""
+        state = os.path.join(self.r, "data", "mirror", ".state")
+        os.makedirs(state)
+        lock = os.path.join(state, "pull.lock")
+        got = os.path.join(self.tmp, "got-hup")
+        holder = subprocess.Popen([sys.executable, "-c", (
+            "import fcntl, os, signal, sys, time\n"
+            "fh = open(sys.argv[1], 'a'); fcntl.flock(fh, fcntl.LOCK_EX)\n"
+            "fh.truncate(0); fh.write('%d\\n' % os.getpid()); fh.flush()\n"
+            "signal.signal(signal.SIGHUP, lambda *a: open(sys.argv[2], 'w').close())\n"
+            "print('ready', flush=True)\n"
+            "time.sleep(30)\n"), lock, got, "deploy/fleet/pull.py", "--config", "x", "loop"],
+            stdout=subprocess.PIPE, universal_newlines=True)
+        self.addCleanup(holder.stdout.close)
+        self.addCleanup(holder.kill)
+        self.assertEqual(holder.stdout.readline().strip(), "ready")
+        self.payload()
+        out = self.install(restart="1")
+        self.assertFalse(os.path.exists(got), "a restart starts the copy afresh")
+        self.payload()
+        out = self.install()
+        self.assertIn("the copy reads its new settings (pid %d)" % holder.pid, out)
+        deadline = time.time() + 10
+        while not os.path.exists(got):
+            self.assertLess(time.time(), deadline, "no SIGHUP reached the copy")
+            time.sleep(0.05)
+        holder.kill()
+        holder.wait()
+        self.payload()
+        self.assertNotIn("the copy reads", self.install(), "a lock no process holds names none")
+        with open(lock, "w") as fh:
+            fh.write("%d\n" % os.getpid())          # a live pid, but no pull.py
+        self.payload()
+        self.assertNotIn("the copy reads", self.install())
+
+    def test_a_trip_left_by_the_stream_is_named(self):
+        """The copy reads no TRIPPED file: one the stream left is named once, with where its
+        reason is, and stays for a rollback, which would stop at it again."""
+        marker = os.path.join(self.r, "TRIPPED")
+        open(marker, "w").close()
+        self.payload()
+        out = self.install()
+        self.assertIn("TRIPPED, where the stream before the copy stopped both processes", out)
+        self.assertIn("rc-fleet-stream.log", out)
+        self.assertTrue(os.path.exists(marker))
+        os.unlink(marker)
+        self.payload()
+        self.assertNotIn("TRIPPED", self.install())
 
     def test_same_release_again_keeps_the_running_folder(self):
         """A settings change ships the same sha again. A unit may be running from that

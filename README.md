@@ -71,17 +71,22 @@ remote-IDE servers), or **human** (a person at a terminal). Every signal in plai
 
 ## What the dashboard shows
 
-| tab | shows |
+Seven stops in the rail, each answering one question; an entry with more than one tab holds them
+as sub-tabs. The page opens on the first.
+
+| stop | shows |
 |---|---|
-| **Live** | what needs attention now; processes exited per 5 minutes, by class; each class's share of the nodes' CPU, memory, disk and network and of what was asked of Slurm; who is active |
-| **Trend** | each class's processes, CPU, users and Slurm submissions per day, week or month over up to a year, from a roll-up table kept as records are ingested |
+| **Summary** | four answers in at most eight numbers, each linking to where it is broken down: is collection healthy (collectors OK of every login node), who runs agents and how much (users and agent sessions in the window, each class's sessions beside them), is anything risky (agents' commands the site's rules flag, credentials on their command lines), is a login node struggling (the busiest one's CPU, and what the service flags) |
+| **Live** | what needs attention now; processes exited per minute (per 5 minutes past an hour's window), by class; each class's share of the nodes' CPU, memory, disk and network and of what was asked of Slurm; who is active |
 | **Users** | a portrait of each user from how they use coding agents, and their sessions, each opening its process tree under the portrait |
-| **Agents** | every agent and its subagents; where each one's processes ran and wrote (its blast radius); the mix of tools they ran; the commands that failed; then every session, ranked, and an inspector that reads one as tasks, phases and its process tree |
-| **Security** | how agents were launched (a bypass flag, auto mode), whether their tool calls ran sandboxed, credentials on their command lines, and where they wrote outside their start folder: each a check of its own, with what it found |
-| **Login nodes** | node health, the window's series over time and each login node's responsiveness, and the worst processes (*Resources*); dangerous commands, and credentials on command lines, counted but never shown (*Risks*) |
-| **HPC** | the Slurm scheduler: abnormal use first (polling the queue fast, bursts of checks or submissions, refusals, cancels and failed runs again and again, each a rule with a threshold the site sets), then each session's and each class's use of it, its refusals and the latest submissions |
-| **Ask LLM** | questions about the window on screen, answered by an agent that cites the panels it read; off unless a site turns it on |
-| **Feeds** | each collector and feed: where it was looked for, its status, how fresh it is; and every resolved setting |
+| **Agents** › Agents · Sessions | every agent and its subagents, where each one's processes ran and wrote (its blast radius), the mix of tools they ran and the commands that failed; then every session, ranked, and an inspector that reads one as tasks, phases and its process tree |
+| **Risk** › Security · Site rules | how agents were launched (a bypass flag, auto mode), whether their tool calls ran sandboxed, credentials on their command lines, and where they wrote outside their start folder, each a check of its own; and what the site's rules say should not run on a login node, credentials counted but never shown |
+| **Usage** › Login nodes · HPC · Trend | node health, the window's series and each login node's responsiveness, the worst processes; the Slurm scheduler, abnormal use first, each rule a threshold the site sets; each class's use per day, week or month over up to a year |
+| **System** › Feeds | each collector and feed: where it was looked for, its status, how fresh it is, and the version of each; every resolved setting |
+
+With no data at all, the tabs give way to a setup screen that says where the dashboard looked and
+how to fix it; Trend stays, since its roll-up table outlives the day-files it was made from.
+Ctrl+K (or `/`) goes to any tab, section, user, login node or session.
 
 The whole page can be narrowed to classes, users and agent types, over any window the
 service offers. What each tab holds: [`dashboard/web/README.md`](dashboard/web/README.md#tabs);
@@ -90,93 +95,122 @@ what each figure computes, from which records, at what cost:
 
 ## Quick start
 
-You need [uv](https://docs.astral.sh/uv/), which fetches Python 3.11 or later if it is
-missing, and Node.js with npm to build the page.
+These steps run everything on one node: the collector records it, and a dashboard on the same
+node reads the collector's files where they are written. For more than one node, see
+[Many nodes](docs/fleet.md).
 
-### Try it without a cluster
+You need [uv](https://docs.astral.sh/uv/), which fetches Python 3.11 or later if it is
+missing, and Node.js with npm to build the page. Start from a clone of this repository.
+
+### 1. Try the demo (optional, no collector needed)
 
 ```bash
 cd dashboard
 uv sync --frozen
 (cd web && npm ci && npm run build)
-uv run --frozen python -m rc_dashboard demo     # then open http://127.0.0.1:8080
+uv run --frozen rc-dashboard demo     # then open http://127.0.0.1:8080
 ```
 
 The demo runs the real service over a synthetic feed it writes itself, for fictional login
-nodes and users, and keeps appending to it; every page says *fake data*. It also runs at
-<https://dashboard-demo.agentic-system.org>, behind a password of its own
-([`deploy/cloudflare`](deploy/cloudflare/README.md)), and as an image
-([`docker/demo`](docker/README.md#the-demo)).
+nodes and users; every page says *fake data*. Stop it with Ctrl-C. It also runs at
+<https://dashboard-demo.agentic-system.org> ([`deploy/cloudflare`](deploy/cloudflare/README.md))
+and as an image ([`docker/demo`](docker/README.md#the-demo)).
 
-### Collect on a login node
+### 2. Start the collector
 
-From the source tree, as root, for both tiers:
+From the repository's root, as root. The collector's files name real users and what they ran,
+so it keeps them from other accounts; the first three lines make a group that may read them and
+put you in it, since the dashboard runs as you:
 
 ```bash
-sudo ./collector/ebpfm.sh bootstrap    # once per node: dependencies and two kernel settings
-sudo ./collector/ebpfm.sh check        # one line per precondition; expect 0 FAIL
-sudo ./collector/ebpfm.sh start        # both tiers
-sudo ./collector/ebpfm.sh status       # each stream's records and size today
-sudo ./collector/ebpfm.sh stop         # processes still running are written as `truncated`
+sudo groupadd --system ebpfm                              # who may read the collector's files
+echo EBPFM_GROUP=ebpfm | sudo tee -a /etc/default/ebpfm   # the collector gives them to it
+sudo usermod -aG ebpfm "$USER"                            # you, from your next login
+
+sudo ./collector/ebpfm.sh install --dry-run   # the plan; changes nothing
+sudo ./collector/ebpfm.sh install             # both tiers, as systemd units that start at every boot
+sudo ./collector/ebpfm.sh status              # exit 0: both tiers running and writing
 ```
 
-- Without `sudo`, `start` runs the node tier alone: half of the data, not a degraded mode.
-- `start` lasts until a reboot. To keep the collector running, install its units
-  (`sudo ./collector/ebpfm.sh install-unit`, then `sudo systemctl enable --now ebpfm ebpfm-node`),
-  the [RPM](packaging/rpm/README.md) for Rocky/RHEL 8, or the
-  [container image](docker/README.md#the-collector).
-- The `collector/` folder is self-contained: copy it to the node, or hand over the single
-  file `./collector/ebpfm.sh bundle` writes.
+`install` ends with `READY: both tiers`, `READY: node tier only` or `NOT READY: N FAIL`, each
+FAIL with its fix; fix it and run `install` again. It writes to `/scratch/ebpfm` and
+`/scratch/ebpfm-login` where `/scratch` is writable, else to `/var/log/ebpfm` and
+`/var/log/ebpfm-login`.
 
-As root it writes to `/scratch/ebpfm` and `/scratch/ebpfm-login` where `/scratch` is
-writable, else to `/var/log/ebpfm` and `/var/log/ebpfm-login`; as a user, to
-`~/.ebpfm/login`. `EBPFM_OUTPUT_DIR` and `EBPFM_NODE_OUTPUT_DIR` override them; the RPM's unit
-writes to `/scratch/ebpfm`.
+**Then log out and in again**: a login keeps the groups it began with, and step 3 needs
+`ebpfm` (`id -nG` lists it). A collector already installed without the group: `rc-dashboard
+init` in step 3 says it may not read the folders and prints the commands that open them.
 
-### Run the dashboard over real data
+**No root?** `./collector/ebpfm.sh start` runs the node tier alone, into `~/.ebpfm/login`,
+until a reboot: half of the data, not a degraded mode.
+
+Other ways to install it (the RPM, a container, a single-file bundle), every setting, and
+upgrading or removing it: [`collector/OPERATIONS.md`](collector/OPERATIONS.md).
+
+### 3. Start the dashboard
 
 ```bash
 cd dashboard
 uv sync --frozen
-(cd web && npm ci && npm run build)                   # builds the page into web/dist/
-uv run --frozen python -m rc_dashboard new-password   # once: writes a password, prints its hash
+(cd web && npm ci && npm run build)    # builds the page into web/dist/
+uv run --frozen rc-dashboard init      # finds the collector's folders, makes a password, writes dashboard.toml
+uv run --frozen rc-dashboard serve     # on 127.0.0.1:8080, until Ctrl-C
 ```
 
-Put the hash in `dashboard/dashboard.config.json` (gitignored) as
-`{"server": {"auth": {"password_hash": "<hash>"}}}`, then point the service at the
-collector's folders and start it:
+`init` shows what it found and asks you to confirm each value (`--yes` takes them all). It
+writes `dashboard/dashboard.toml`, keeps the password in `~/.config/rc-dashboard/password`,
+checks the feeds, and prints the commands for the next step. If a feed is missing,
+`uv run --frozen rc-dashboard check-feeds` lists every place it looked and what it found
+there.
+
+`serve` will not start without a password, because on a shared node every user can reach
+127.0.0.1 ([Password](dashboard/README.md#password)). Without Node, use a release's wheel or
+the image, which have the page built in ([`docker`](docker/README.md#the-dashboard)).
+
+### 4. Open the page
+
+On the node itself, open <http://127.0.0.1:8080>. From your own machine, open a tunnel first
+(`init` printed this command with your user and host filled in):
 
 ```bash
-export RC_DASH_EBPF_ROOTS=/scratch/ebpfm RC_DASH_NODE_ROOTS=/scratch/ebpfm-login   # the defaults skip /scratch
-uv run --frozen python -m rc_dashboard --check-feeds  # what it found, and everywhere it looked
-uv run --frozen python -m rc_dashboard serve          # on 127.0.0.1:8080 (RC_DASH_HOST, RC_DASH_PORT)
+ssh -N -L 8080:127.0.0.1:8080 <you>@<the node>
 ```
 
-From another machine, open it through a tunnel: `ssh -L 8080:127.0.0.1:8080 <host>`. `serve`
-refuses to start without a password, since on a login node every user can reach 127.0.0.1
-([Password](dashboard/README.md#password)).
+Then open <http://localhost:8080> and sign in with the password in
+`~/.config/rc-dashboard/password`. Something wrong (no data, sign-in fails, a blank page):
+[`docs/troubleshooting.md`](docs/troubleshooting.md).
 
-### Run it live
+### 5. Keep it running (optional, needs root)
 
-Three layouts, the same collector and dashboard in each, the dashboard behind a password on
-127.0.0.1:
+`serve` stops when you press Ctrl-C or log out. To run the collector and the dashboard as
+systemd units that survive both, stop `serve` and install the one-server kit:
 
-| Layout | What runs where | Guide |
-|---|---|---|
-| **One server** | the server runs the collector and the dashboard, as systemd units | [`deploy/single`](deploy/single/README.md) |
-| **A fleet** | every node runs the collector; one more host runs the dashboard over a copy of their files, pulled with rsync every minute | [`deploy/fleet`](deploy/fleet/README.md) |
-| **A cluster's login nodes** | the same where you have no root anywhere: each node's files stream over ssh to a host of your own ([`hpc/fleet/`](hpc/fleet/README.md)), set from one file and checked every hour | [`hpc/deploy`](hpc/deploy/README.md) |
+```bash
+sudo deploy/rc-deploy init      # four questions; leave "which nodes" empty for this one server
+sudo deploy/rc-deploy plan      # what it would do; nothing done
+sudo deploy/rc-deploy apply     # the collector's and the dashboard's units, and an hourly check
+sudo deploy/rc-deploy password  # a password for the installed dashboard, which then starts
+sudo deploy/rc-deploy status    # is everything working
+```
 
-[`deploy/README.md`](deploy/README.md) covers what the first two share: the units, the
-password, watching and upgrading. [`hpc/README.md`](hpc/README.md) says what is HPC-specific.
+The installed dashboard runs as its own account, with its own settings in
+`/etc/rc-dashboard`, on the same 127.0.0.1:8080. Install, upgrade, back up and remove:
+[`deploy/single`](deploy/single/README.md).
 
 ## Configuration
 
 Each setting resolves on its own: a command-line flag wins over an `RC_DASH_*` environment
-variable, which wins over `dashboard/dashboard.config.json`, which wins over the default.
-[`dashboard.config.example.json`](dashboard/dashboard.config.example.json) describes every
-key, and `--print-config` prints each resolved setting and where it came from. How they
+variable, which wins over the config file (`dashboard/dashboard.toml` or
+`dashboard/dashboard.config.json`, TOML or JSON), which wins over the default.
+[`dashboard.example.toml`](dashboard/dashboard.example.toml) is a dozen lines to start from.
+`rc-dashboard print-config --reference` prints the twenty settings a site chooses, each
+with its default and a line of help (`--all`: every setting, the internal ones too), and
+`rc-dashboard print-config` prints each resolved setting and where it came from. How they
 resolve, and what each does: [`dashboard/README.md`](dashboard/README.md#configuration).
+
+The collector reads `/etc/default/ebpfm` (`./collector/ebpfm.sh config` shows every setting).
+The deployment kits (`rc-deploy`) take settings of their own that set the dashboard's:
+[Settings](deploy/README.md#settings).
 
 ## Data and privacy
 
@@ -189,22 +223,23 @@ The records name real users and show what they ran, so both halves keep them clo
   `[REDACTED-PROMPT]` (`EBPFM_REDACT`). Its records go only to its output folders; its one use of the network is
   resolving host names that command lines mention, to name the endpoints a process talked to
   (`EBPFM_ARGV_HOSTS=0` turns that off).
-- **The dashboard** will not start without a password unless told to (`--open`), and masks
-  credentials again on every way out. `RC_DASH_ANONYMIZE=1` replaces every name with an alias.
+- **The dashboard** will not start without a password, or the site's single sign-on through a
+  proxy, unless told to (`--open`), and masks credentials again on every way out.
+  `RC_DASH_ANONYMIZE=1` replaces every name with an alias.
   It names network endpoints by reverse DNS from its own host (`RC_DASH_RDNS=0` turns that
-  off). **Ask LLM**, off by default, sends masked data to a model's provider when a site turns
-  it on.
-- **The fleet stream** carries the files over ssh, with a key that can run the sender and
-  nothing else, and only from the dashboard's host.
-- **The fleet's copy** ([`deploy/fleet`](deploy/fleet/README.md)) is pulled by an account in
-  the collector's group, with a key that runs read-only rsync of the collector's folders and
-  nothing else (`rrsync -ro`, where the node has it), only from the dashboard's host, into a
-  folder only the dashboard's account can read.
+  off). Nothing it reads or shows leaves the host for a model's provider. It counts which tabs
+  readers open, a count a day kept on its own host and read with `rc-dashboard usage`, with no
+  user, window or filter (`RC_DASH_COUNT_VIEWS=0` turns that off).
+- **In a fleet**, the copy of the nodes' files is pulled with a key that runs read-only rsync
+  and nothing else, into a folder only the dashboard's account can read
+  ([The copy and privacy](docs/fleet.md#the-copy-and-privacy)).
 
 ## Documentation map
 
 | document | read it for |
 |---|---|
+| [`docs/troubleshooting.md`](docs/troubleshooting.md) | something is wrong: no data, a node stopped reporting, sign-in fails, the page is blank; each symptom's causes and the command that tells them apart |
+| [`collector/OPERATIONS.md`](collector/OPERATIONS.md) | installing, checking, running and watching the collector; every setting; upgrading, removing, troubleshooting |
 | [`collector/README.md`](collector/README.md) | the two tiers; why eBPF; measured overhead; every record and field; the `ebpfm.sh` commands and settings; kernel support |
 | [`collector/WHAT-IT-COLLECTS.md`](collector/WHAT-IT-COLLECTS.md) | every signal the collector records, in plain words |
 | [`collector/COVERAGE.md`](collector/COVERAGE.md) | which tier reads each observable login-node signal |
@@ -219,9 +254,10 @@ The records name real users and show what they ran, so both halves keep them clo
 | [`docs/feed-parquet/README.md`](docs/feed-parquet/README.md) | the feed as typed Parquet tables: the dashboard's history store, and a dataset for analysis |
 | [`docs/feed-format-v9/README.md`](docs/feed-format-v9/README.md) | a proposed feed schema 9, not implemented, with a prototype that measures it |
 | [`docs/plans/`](docs/plans/) | implementation plans, kept as the record of how the work was done |
+| [`docs/fleet.md`](docs/fleet.md) | more than one node: picking a layout, deploying the collector, the copy and the dashboard, and watching them |
 | [`deploy/README.md`](deploy/README.md) | the live service on servers where you have root: what runs where, the password, watching, settings, upgrading; [`single/`](deploy/single/README.md) and [`fleet/`](deploy/fleet/README.md) install each layout |
 | [`hpc/README.md`](hpc/README.md) | what is HPC-specific, and which HPC settings stay in the collector and the dashboard |
-| [`hpc/fleet/README.md`](hpc/fleet/README.md) | the fleet stream's three programs, and what each is for |
+| [`hpc/fleet/README.md`](hpc/fleet/README.md) | the guard that lets the copy's key read the collector's folder and nothing else |
 | [`hpc/deploy/README.md`](hpc/deploy/README.md) | the live deployment on login nodes: the settings file, the first deploy, memory and disk, upgrades, and the hourly check |
 | [`deploy/cloudflare/README.md`](deploy/cloudflare/README.md) | the public demo: deploying it, its password, and deploying from GitHub |
 | [`docs/logo/README.md`](docs/logo/README.md) | the mark and the lockups |
@@ -264,4 +300,5 @@ made once.
   only `/proc`, `/sys` and standard tools (procps-ng, sysstat, nfs-utils, iproute); a missing
   tool blanks only its own section. The RPM pulls in everything.
 - **Dashboard:** Python 3.11 or later with what [`dashboard/pyproject.toml`](dashboard/pyproject.toml)
-  lists, installed by `uv`; Node.js and npm to build the page.
+  lists, installed by `uv`. A release's wheel has the page built in; from a checkout, Node.js
+  and npm build it.

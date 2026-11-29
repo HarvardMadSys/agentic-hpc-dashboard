@@ -8,7 +8,7 @@
  * it. What a fold must never do is hide a missing body: a panel whose body says it is missing starts
  * open. The panels are rendered (mock/ssr.mjs) on the fixture, where the server's snapshot is each
  * panel's start, and the store is driven with a fake `localStorage`. The navigation that opens a
- * folded panel needs a browser, so its wiring is read as text, as check_tabs.mjs reads App's.
+ * folded panel needs a browser, so its wiring is read as text.
  */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -127,8 +127,9 @@ test('on the Security tab the checks start open and the panels behind them folde
   // the line that said no check is a score is the pill's tip now
   const checks = await ui.render('tabs/SecurityTab.tsx', 'SecurityChecks', { P: FIX, cls: ALL });
   assert.match(checks, /data-tip="[^"]*no check is a score, and none is weighed against another"/);
-  // a check's "see →" goes to its panel, and going there opens it (below)
-  assert.match(source('tabs/Attention.tsx'), /onClick=\{\(\) => go\(f\.to, f\.where\)\}/);
+  // a check's "see →" goes to its panel, as Needs attention's does, and going there opens it (below)
+  assert.match(source('tabs/SecurityTab.tsx'), /onClick=\{\(\) => go\(c\.to!\)\}/);
+  assert.match(source('tabs/Attention.tsx'), /onClick=\{\(\) => go\(f\.to\)\}/);
 });
 
 test('on Resources the nodes and the window start open, and the series and bytes behind them folded', async () => {
@@ -165,22 +166,19 @@ test('on HPC the rules and the sessions start open, each class’s measures and 
     'Latest submissions': false,
   });
   // on develop, a line between the panels sent the reader to Resources for the two series; the
-  // plates' tips say where they are
+  // plates' tips say where they are, on the tab named for the site's hosts
   assert.doesNotMatch(html, /class="intro"/);
-  assert.match(html, /data-tip="squeue, sacct, scontrol, sinfo, … calls for every job submitted; over time, on Resources under More over time"/);
+  assert.match(html, /data-tip="squeue, sacct, scontrol, sinfo, … calls for every job submitted; over time, under More over time on Login nodes"/);
+  assert.match(html, /data-tip="submissions that came back with a job id; over time, under More over time on Login nodes"/);
 });
 
-test('going to a folded panel opens it: "go to", a landing, a "see →", a citation', () => {
-  // "go to" and a landing (App.tsx) both scroll through useSections().go
+test('going to a folded panel opens it: "go to", a landing, a "see →"', () => {
+  // "go to" and a landing -- `?tab=overview`, a Summary card's link (App.tsx) -- scroll through useSections().go
   assert.match(source('components/SectionNav.tsx'), /if \(el\.matches\('section\.panel\.folded'\)\) openPanel\(id\);\s*el\.scrollIntoView/);
+  assert.match(source('App.tsx'), /if \(el\) goSec\(land\.sec, 'auto'\);/);
   const cites = source('lib/cites.ts');
   // a row hidden only by its folded panel is a target, and that panel opens before it is lit
   assert.match(cites, /const reachable = \(e: HTMLElement\) => e\.offsetParent !== null \|\| foldedPanelOf\(e\) != null;/);
-  assert.match(cites, /\(r\) => !r\.closest\('thead, \.chat, \.askbox, \.cite-src'\) && reachable\(r\)/);
+  assert.match(cites, /\(r\) => !r\.closest\('thead'\) && reachable\(r\)/);
   assert.match(cites, /const folded = foldedPanelOf\(row\) \?\? \(panel\?\.matches\('section\.panel\.folded'\) \? panel : null\);\s*if \(folded\) \{\s*openPanel\(folded\.id\);/);
-});
-
-test('Ask LLM has no tab where the site turned it off, as HPC has none without Slurm', () => {
-  const app = source('App.tsx');
-  assert.match(app, /\(t\.k !== 'slurm' \|\| slurmLeaf\?\._value !== false\) && \(t\.k !== 'chat' \|\| askInfo\?\.enabled !== false\)/);
 });
