@@ -920,17 +920,22 @@ html {
    folded. Folded, a panel is its title and its status pills -- its controls
    wait for it to open -- and its body is drawn but not shown. Beside an open
    panel in a grid, it keeps its own height rather than stretch to the other's. */
+/* the mark and the words side by side: a title squeezed to two lines wraps
+   under its words, never between the mark and the first of them */
 .panel h3 .ptitle {
   all: unset;
+  display: inline-flex;
+  align-items: baseline;
   cursor: pointer;
 }
 .panel h3 .ptitle::before {
   content: '\25BE';
-  display: inline-block;
+  flex: none;
   width: 15px;
   font-size: 11px;
   color: var(--muted);
-  vertical-align: 1px;
+  position: relative;
+  top: -1px;
 }
 .panel.folded h3 .ptitle::before {
   content: '\25B8';
