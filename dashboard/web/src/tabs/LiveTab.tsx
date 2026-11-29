@@ -295,6 +295,8 @@ export const LiveTab = memo(function LiveTab({
       <div className="grid wide">
         <Panel
           title={`Processes exited ${words.per} · last ${windowLbl}`}
+          // a fixed anchor: the title carries the window, and a fold is kept by it
+          id="sec-processes-exited"
           span
           live
           feed={liveFeed?.name ?? 'live'}
@@ -344,6 +346,8 @@ export const LiveTab = memo(function LiveTab({
 
         <Panel
           title={`${nodes.Many} right now`}
+          // a fixed anchor, whatever the site calls its hosts: the default's
+          id="sec-login-nodes-right-now"
           span
           live
           feed={liveFeed?.name ?? 'live'}

@@ -321,6 +321,8 @@ function HeadPanel({ tm, have, scope = CLASS_SCOPE }: { tm: ToolMix; have: strin
     <Panel
       title={scope.title('Top tools')}
       id="sec-head-of-the-tool-distribution"
+      // the tools one at a time, under Tool mix's kinds of tool: folded until asked for
+      fold
       p={tm}
       span
       empty={!have.some((c) => (tools?.[c]?.length ?? 0) > 0)}

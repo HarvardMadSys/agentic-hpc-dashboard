@@ -14,10 +14,16 @@
  * Rule: data only. A panel carries a title, the feed that fills it, and the
  * chart or table: no method notes. The service's `notes`, `basis` and
  * `*_basis` texts are not served to the page (`jsonout.strip_basis`).
+ *
+ * Every panel folds by its title, to the title and its status pills, and the
+ * detail behind another figure on its tab starts folded (`fold`). Folded, its
+ * body is still drawn, only not shown -- as a closed <More> is -- so it keeps
+ * its state, and opens as it was (lib/folds.ts).
  */
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { FeedStatus, PanelEnvelope, WindowStatus } from '../api/types';
+import { setFolded, useFolded } from '../lib/folds';
 import { Boundary } from './Boundary';
 import { AboutButton } from './About';
 import { CopyCsvButton } from './CopyCsv';
@@ -177,6 +183,13 @@ export interface PanelProps {
   empty?: boolean;
   emptyWhat?: string;
   header?: ReactNode;
+  /** Starts folded: the detail behind another figure on its tab, a click on
+   *  its title away. The reader's own fold or unfold is kept (lib/folds.ts). */
+  fold?: boolean;
+  /** `false` for a panel the reader opens and closes by what they pick (a
+   *  session's inspector, a user's portrait): its title does not fold it, so
+   *  the next pick never opens it folded. */
+  foldable?: boolean;
   children?: ReactNode;
 }
 
@@ -194,6 +207,8 @@ export function Panel({
   empty,
   emptyWhat,
   header,
+  fold = false,
+  foldable = true,
   children,
 }: PanelProps) {
   const secRef = useRef<HTMLElement>(null);
@@ -205,9 +220,16 @@ export function Panel({
     if (t !== hasTable) setHasTable(t);
   });
   const feedName = p?._feed ?? feed ?? '';
+  const pid = id ?? slug(title);
   // no body to show or qualify: an absent feed, or a panel the
   // service could not reduce (which reads its own state below)
   const missing = p != null && (p._present === false || p._error != null);
+  // A panel that starts folded starts open when its body says the panel is
+  // missing -- no data from its feed, not returned, not reduced: one line, and
+  // a fact no reader should have to unfold. Still waited for, it stays folded,
+  // so it does not open and close as the first answer lands.
+  const start = fold && !(missing && !p?._waiting);
+  const folded = useFolded(pid, start) && foldable;
   // Feed-absent outranks window-building: if the collector wrote nothing, no
   // amount of reducing will produce rows, and naming the path is the useful
   // answer. Only when the feed is fine does "still reading" become the story.
@@ -218,13 +240,22 @@ export function Panel({
   // numbers and wears a pill, rather than blanking a panel that was fine.
   const blank = building != null && !building.has_payload;
   return (
-    <section ref={secRef} className={`panel${span ? ' span2' : ''}`} id={id ?? slug(title)} data-title={title}>
+    <section ref={secRef} className={`panel${span ? ' span2' : ''}${folded ? ' folded' : ''}`} id={pid} data-title={title}>
       <header>
         <div>
           {/* No "process tracer · ok" line: which collector fed a panel, and
               whether it is healthy, is the Feeds tab's business. A panel whose
               feed is absent still says so in its body (EmptyState). */}
-          <h3>{title}</h3>
+          <h3>
+            {/* the title folds and unfolds the panel (styles.css `.panel.folded`) */}
+            {foldable ? (
+              <button type="button" className="ptitle" aria-expanded={!folded} onClick={() => setFolded(pid, !folded, start)}>
+                {title}
+              </button>
+            ) : (
+              title
+            )}
+          </h3>
         </div>
         <div className="wrapctl" style={{ gap: 6 }}>
           {header}

@@ -27,7 +27,7 @@ import type {
 } from '../api/types';
 import { isConfigLeaf } from '../api/types';
 import { fullClock } from '../charts/scale';
-import { More, NoRows, Panel, StatusPill } from '../components/Panel';
+import { NoRows, Panel, StatusPill } from '../components/Panel';
 import { SortTh } from '../components/SortTh';
 import { useSort } from '../lib/useSort';
 import { DASH, bytes, dur, fint, lagStr } from '../lib/format';
@@ -428,6 +428,8 @@ export const FeedsTab = memo(function FeedsTab({
   const nodes = useNodeWords();
   const col = useCollectors();
   const hosts = col.data?.hosts ?? [];
+  /** what the service read back into the live charts at start-up */
+  const backfill = (col.data?.backfill ?? (feeds.data?.ebpf?.backfill as Record<string, unknown> | undefined)) as Record<string, unknown> | null;
   // without the service's `now`, "up 3 h" is read against the wall clock: again with every live frame (lib/useNow.ts)
   useNow(col.data?.now == null);
   const now = col.data?.now ?? Date.now() / 1000;
@@ -459,7 +461,6 @@ export const FeedsTab = memo(function FeedsTab({
         header={<span className="pill">{hosts.length ? `${nodes.count(hosts.length)} · ${summary}` : `no ${nodes.many}`}</span>}
       >
         {col.error && <div className="err">{col.error}</div>}
-        <p className="paths" style={{ marginTop: 0 }}>Click a {nodes.one} for its runs, probes, and files.</p>
         {hosts.length > 0 && <Collectors hosts={hosts} now={now} />}
         {nodeTier && nodeTier.status !== 'ok' && (
           <p className="paths">
@@ -481,16 +482,18 @@ export const FeedsTab = memo(function FeedsTab({
         <Sources list={list} />
       </Panel>
 
-      <Panel title="Startup read" feed="/api/feeds">
-        <p className="paths" style={{ marginTop: 0 }}>
-          What the service read back into the live charts at start-up.
-        </p>
-        <Backfill b={(col.data?.backfill ?? (feeds.data?.ebpf?.backfill as Record<string, unknown> | undefined)) as Record<string, unknown> | null} />
+      {/* About the service, not the data: folded until asked for. These two
+          have no envelope to say a body is missing (components/Panel.tsx), so
+          each opens itself where what it would show is a failure: the read
+          back, or the request for the settings. */}
+      <Panel title="Startup read" feed="/api/feeds" fold={backfill?.state !== 'error'}>
+        <Backfill b={backfill} />
       </Panel>
 
       <Panel
         title="Configuration"
         feed="/api/config"
+        fold={!config.error}
         header={
           <>
             {/* which code the service is (`rc-dashboard --version`), beside when it built the panels */}
@@ -504,28 +507,27 @@ export const FeedsTab = memo(function FeedsTab({
         }
       >
         {config.error && <div className="err">{config.error}</div>}
-        <More label={`every resolved setting and where it came from · ${fint(cfg.length)}`}>
-          <div className="scroller vscroll">
-            <table>
-              <thead>
-                <tr>
-                  <SortTh s={cfgSort} k="key" first="asc">key</SortTh>
-                  <SortTh s={cfgSort} k="value" first="asc">value</SortTh>
-                  <SortTh s={cfgSort} k="by" first="asc">set by</SortTh>
+        <div className="eyebrow">every resolved setting and where it came from · {fint(cfg.length)}</div>
+        <div className="scroller vscroll">
+          <table>
+            <thead>
+              <tr>
+                <SortTh s={cfgSort} k="key" first="asc">key</SortTh>
+                <SortTh s={cfgSort} k="value" first="asc">value</SortTh>
+                <SortTh s={cfgSort} k="by" first="asc">set by</SortTh>
+              </tr>
+            </thead>
+            <tbody>
+              {cfgSort.sort(cfg, ([k, v, o], key) => (key === 'key' ? k : key === 'value' ? v : o)).map(([k, v, o]) => (
+                <tr key={k}>
+                  <td className="mono">{k}</td>
+                  <td className="mono" style={{ wordBreak: 'break-all', color: 'var(--ink)' }}>{v}</td>
+                  <td className="mono nm" style={{ fontSize: '12px' }}>{o}</td>
                 </tr>
-              </thead>
-              <tbody>
-                {cfgSort.sort(cfg, ([k, v, o], key) => (key === 'key' ? k : key === 'value' ? v : o)).map(([k, v, o]) => (
-                  <tr key={k}>
-                    <td className="mono">{k}</td>
-                    <td className="mono" style={{ wordBreak: 'break-all', color: 'var(--ink)' }}>{v}</td>
-                    <td className="mono nm" style={{ fontSize: '12px' }}>{o}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </More>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </Panel>
     </div>
   );

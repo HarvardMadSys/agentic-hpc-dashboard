@@ -232,7 +232,6 @@ export default function App() {
   // Opening a tab, a session or a user's sessions is navigation: back returns.
   // Another tab closes the session open on this one (lib/filters.ts `patched`).
   const goto = useCallback((t: string) => setUrl({ tab: t }, true), [setUrl]);
-  const goResources = useCallback(() => setUrl({ tab: 'resources' }, true), [setUrl]);
   // Summary's links: a tab, from its top or landing on the part named (`land`).
   const goPart = useCallback(
     (t: string, sec?: string) => {
@@ -665,7 +664,7 @@ export default function App() {
       case 'security':
         return <SecurityTab P={P} cls={cls} />;
       case 'slurm':
-        return <SlurmTab P={P} live={live.live} cls={cls} goResources={goResources} />;
+        return <SlurmTab P={P} live={live.live} cls={cls} />;
       case 'agents':
         return <AgentsTab P={P} cls={cls} />;
       case 'sessions':

@@ -20,7 +20,7 @@
 import { useMemo, useState } from 'react';
 import type { Cls, TrendBucket, TrendResponse } from '../api/types';
 import { useTrend } from '../api/hooks';
-import { Fluid, Lines, ZOOM_HINT } from '../charts/primitives';
+import { Fluid, Lines, ZOOM_HINT, ZoomNote } from '../charts/primitives';
 import type { LineSeries } from '../charts/primitives';
 import { TOOL_COL } from '../charts/TimeChart';
 import { Segmented } from '../components/ClassFilter';
@@ -269,7 +269,7 @@ export function TrendTab({ cls, who }: { cls: Cls[]; who: Who | null }) {
   const header = (
     <span className="wrapctl" style={{ gap: 6 }}>
       {tbl && tbl.days > 0 && (
-        <span className="pill" data-tip={`the roll-up table holds ${fint(tbl.days)} day(s), ${fint(tbl.complete)} of them read whole; days start at local midnight${d?.tz ? `, ${d.tz}` : ''}`}>
+        <span className="pill" data-tip={`every exit and Slurm submission the service has read, summed into its local day and kept past the live tier’s retention, so the lines reach as far back as the table does: ${fint(tbl.days)} day(s), ${fint(tbl.complete)} of them read whole; days start at local midnight${d?.tz ? `, ${d.tz}` : ''}`}>
           table from {tbl.oldest}
         </span>
       )}
@@ -311,26 +311,32 @@ export function TrendTab({ cls, who }: { cls: Cls[]; who: Who | null }) {
         : 'the roll-up table holds no day yet. It fills as the service reads the feed, a day at a time; '
           + 'days still on disk from before can be filled with `python -m rc_dashboard rollup --rollup-days 365`';
   const empty = !bs.length;
-  const zoom = <span className="nm" data-tip={ZOOM_HINT}>{view ? 'zoomed · double-click to reset' : ''}</span>;
+  /** What reads every chart's line: a mean a day, and a hole where the table holds nothing. */
+  const perDayTip = 'a mean a day over each point’s days with data; a gap is a stretch the table holds no record of, not a quiet one';
 
   return (
     <div className="grid wide">
       <Panel title="Over the year" id="sec-trend" span empty={empty && !t.loading} emptyWhat={emptyWhat} header={<>{header}{controls}</>}>
-        <p className="nm" style={{ margin: '0 0 8px' }}>
-          Every exit and Slurm submission the service has read, summed into its local day as it was read
-          and kept in a table past the live tier’s retention, so the line reaches as far back as the table does.
-          Processes and CPU are a mean per day over each point’s days with data; users are distinct accounts over the whole point.
-          A gap is a stretch the table holds no record of, not a quiet one. {zoom}
-        </p>
+        {/* what the lines are read from and how is in the tips: the table's pill, each chart's label */}
+        <ZoomNote
+          zoomed={view != null}
+          text={view ? `${dateLabel(view[0])} – ${dateLabel(view[1])}` : ''}
+          hint={ZOOM_HINT}
+          reset={() => setView(null)}
+        />
         <div className="pair-row">
           <div>
-            <div className="eyebrow">{read === 'share' ? 'share of the processes that exited' : 'processes that exited, a day'}</div>
+            <div className="eyebrow" data-tip={read === 'share' ? `${shareTip}; a gap is a stretch the table holds no record of` : perDayTip}>
+              {read === 'share' ? 'share of the processes that exited' : 'processes that exited, a day'}
+            </div>
             <TrendChart bs={bs} by={by} lines={classLines('n')} view={view} onView={setView}
               ylabel={read === 'share' ? '% of processes' : 'processes / day'} yname={read === 'share' ? '% of processes' : 'processes a day'}
               yfmt={read === 'share' ? (v) => `${fmt(v)}%` : undefined} />
           </div>
           <div>
-            <div className="eyebrow">{read === 'share' ? 'share of the CPU' : 'CPU time, a day'}</div>
+            <div className="eyebrow" data-tip={read === 'share' ? `${shareTip}; a gap is a stretch the table holds no record of` : perDayTip}>
+              {read === 'share' ? 'share of the CPU' : 'CPU time, a day'}
+            </div>
             <TrendChart bs={bs} by={by} lines={classLines('cpu_s')} view={view} onView={setView}
               ylabel={read === 'share' ? '% of CPU' : 'CPU-hours / day'} yname={read === 'share' ? '% of CPU' : 'CPU-hours a day'}
               yfmt={read === 'share' ? (v) => `${fmt(v)}%` : undefined} />
@@ -338,11 +344,11 @@ export function TrendTab({ cls, who }: { cls: Cls[]; who: Who | null }) {
         </div>
         <div className="pair-row" style={{ marginTop: 12 }}>
           <div>
-            <div className="eyebrow">users</div>
+            <div className="eyebrow" data-tip="distinct accounts over the whole point, not a mean a day">users</div>
             <TrendChart bs={bs} by={by} lines={userLines} view={view} onView={setView} ylabel="accounts" yname="accounts" />
           </div>
           <div>
-            <div className="eyebrow">users of each agent</div>
+            <div className="eyebrow" data-tip="distinct accounts that ran each agent, over the whole point">users of each agent</div>
             {typeLines.length
               ? <TrendChart bs={bs} by={by} lines={typeLines} view={view} onView={setView} ylabel="accounts" yname="accounts" />
               : <p className="nm">no agent ran in the range</p>}
@@ -356,12 +362,12 @@ export function TrendTab({ cls, who }: { cls: Cls[]; who: Who | null }) {
         )}
       </Panel>
 
-      <Panel title={by === 'day' ? 'Each day' : by === 'week' ? 'Each week' : 'Each month'} id="sec-trend-table" span empty={empty && !t.loading} emptyWhat={emptyWhat}>
+      <Panel title={by === 'day' ? 'Each day' : by === 'week' ? 'Each week' : 'Each month'} id="sec-trend-table" span fold empty={empty && !t.loading} emptyWhat={emptyWhat}>
         <div className="scroller vscroll" style={{ maxHeight: 520 }}>
           <table className="roomy">
             <thead>
               <tr>
-                <SortTh s={s} k="period" first="desc">{by}</SortTh>
+                <SortTh s={s} k="period" first="desc" tip={d?.basis || undefined}>{by}</SortTh>
                 <SortTh s={s} k="held" num tip="minutes the collector wrote any exit in, of the minutes the table could hold">minutes held</SortTh>
                 <SortTh s={s} k="users" num tip="distinct accounts that ran anything, over the whole point">users</SortTh>
                 {have.map((c) => (
@@ -407,7 +413,6 @@ export function TrendTab({ cls, who }: { cls: Cls[]; who: Who | null }) {
             </tbody>
           </table>
         </div>
-        {d?.basis && <p className="nm" style={{ marginTop: 8 }}>{d.basis}</p>}
       </Panel>
     </div>
   );

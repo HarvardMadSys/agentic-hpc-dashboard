@@ -532,15 +532,16 @@ function ruleNote(n: number | null | undefined, words: string): string {
 }
 
 // It reads the live frame, so it is drawn with each one; it is not drawn for renders of App that change nothing it shows.
-export const SlurmTab = memo(function SlurmTab({ P, live, cls, goResources = () => {} }: {
+export const SlurmTab = memo(function SlurmTab({ P, live, cls }: {
   P: Panels;
   live: LiveResponse | null;
   cls: Cls[];
-  /** open Resources, where this tab's two charts are */
-  goResources?: () => void;
 }) {
   const sp = pick<SlurmPanel>(P, 'slurm', 'ebpfm');
   const tm = pick<ToolMix>(P, 'tool_mix', 'ebpfm');
+  // where the two series are drawn over time: the tab named for the site's hosts
+  const nodes = useNodeWords();
+  const overTime = `over time, under More over time on ${nodes.Many}`;
   const by = sp.by_class ?? NO_CLASSES;
   // the panels' tables are made again only when the panels or the classes
   // change: a live frame brings only the latest submissions
@@ -568,7 +569,7 @@ export const SlurmTab = memo(function SlurmTab({ P, live, cls, goResources = () 
           k={`jobs submitted ${win}`}
           total={cls.includes('agent') && sp._present ? a?.jobs ?? 0 : null}
           by={byOf((c) => c.jobs)}
-          tip="submissions that came back with a job id"
+          tip={`submissions that came back with a job id; ${overTime}`}
           note={a ? `${fint(a.sessions)} agent sessions · busiest ${fint(a.peak_per_min)} in one minute` : undefined}
         />
         <Plate
@@ -576,7 +577,7 @@ export const SlurmTab = memo(function SlurmTab({ P, live, cls, goResources = () 
           total={cls.includes('agent') ? a?.queries_per_job ?? null : null}
           fmtFn={fmt}
           by={byOf((c) => c.queries_per_job)}
-          tip="squeue, sacct, scontrol, sinfo, … calls for every job submitted"
+          tip={`squeue, sacct, scontrol, sinfo, … calls for every job submitted; ${overTime}`}
           note={a ? `${fint(a.queries)} queue checks by agents` : undefined}
         />
         {/* Polling and refusals are counted here and flagged only by the rules
@@ -631,14 +632,10 @@ export const SlurmTab = memo(function SlurmTab({ P, live, cls, goResources = () 
         </Panel>
       </div>
 
-      {/* Its two charts, queue checks and jobs submitted, are in Resources'
-          picker with every other time series of the window. */}
-      <p className="intro">
-        Queue checks and jobs submitted over time are on{' '}
-        <button className="linkbtn" onClick={() => goResources()}>Resources</button>, in the picker under
-        “More over time.”
-      </p>
-
+      {/* Its two charts, queue checks and jobs submitted, are in the login
+          nodes' picker with every other time series of the window, as the
+          plates' tips say. */}
+      <div className="grid-gap" />
       <div className="grid wide">
         <Panel
           title="Sessions at the scheduler"
@@ -655,11 +652,11 @@ export const SlurmTab = memo(function SlurmTab({ P, live, cls, goResources = () 
           />
         </Panel>
 
-        <Panel title="How each class uses the scheduler" p={sp} span empty={!have.length} emptyWhat="no class block for the selection">
+        <Panel title="How each class uses the scheduler" p={sp} span fold empty={!have.length} emptyWhat="no class block for the selection">
           <ByClass by={by} have={have} tm={tm} />
         </Panel>
 
-        <Panel title="Submissions the scheduler refused" p={sp} span empty={!rej.length} emptyWhat="the scheduler refused nothing in the window">
+        <Panel title="Submissions the scheduler refused" p={sp} span fold empty={!rej.length} emptyWhat="the scheduler refused nothing in the window">
           <div className="scroller">
             <table className="roomy">
               <thead>

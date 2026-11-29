@@ -17,7 +17,7 @@ import { AGENT_TYPE_LBL, CLS_COL, CLS_LBL } from '../lib/classes';
 import { ByUser, distinct } from '../components/ByUser';
 import { CmdCell } from '../components/Cmd';
 import { DASH, dur, fint, fmt, mb, pc } from '../lib/format';
-import { pick, shown } from '../lib/panels';
+import { hasBody, pick, shown } from '../lib/panels';
 import type { Panels } from '../lib/panels';
 import { coveredBy, openIoCmds } from '../lib/iocmds';
 import { IoNum } from '../components/IoCmds';
@@ -549,6 +549,7 @@ export const RiskIoTab = memo(function RiskIoTab({ P, cls, part, io: ioPart = 'm
           id="sec-reads-by-tool"
           title="Disk read and written by tool"
           p={io}
+          fold
           span
           empty={!toolDisk.length}
           emptyWhat="no tool read from or wrote to disk in the selection"
@@ -566,6 +567,8 @@ export const RiskIoTab = memo(function RiskIoTab({ P, cls, part, io: ioPart = 'm
         <Panel
           title="Network bytes"
           p={io}
+          // folded, unless what it would show is that its endpoint list did not come
+          fold={!hasBody(io) || io.endpoints != null}
           span
           empty={!have.length || !have.some(netRead)}
           emptyWhat="no TCP accounting for the selection"
@@ -583,6 +586,7 @@ export const RiskIoTab = memo(function RiskIoTab({ P, cls, part, io: ioPart = 'm
         <Panel
           title="I/O by user"
           p={io}
+          fold
           span
           empty={!byUser.length}
           emptyWhat="no per-user I/O rows for the selection"
@@ -881,7 +885,7 @@ export const RiskIoTab = memo(function RiskIoTab({ P, cls, part, io: ioPart = 'm
           ),
         )}
 
-        <Panel title="Rules in effect" p={risk} span empty={!risk.rules} emptyWhat="the service sent no rule list">
+        <Panel title="Rules in effect" p={risk} span fold empty={!risk.rules} emptyWhat="the service sent no rule list">
           <RulesInEffect r={risk.rules} />
         </Panel>
       </div>

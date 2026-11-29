@@ -14,6 +14,7 @@
  */
 import { parseUrl, patched, urlQuery } from './filters';
 import type { UrlState } from './filters';
+import { foldedPanelOf, openPanel } from './folds';
 
 /** Where a link goes, and how it is found once the page is there. */
 export interface Arrival {
@@ -49,11 +50,15 @@ function builds(a: Arrival, from: UrlState): boolean {
 /** A cell's text without the disclosure mark a row that opens leads with. */
 const cellText = (c: Element) => (c.textContent ?? '').replace(/^[\s▸▾►▼›]+/, '').trim();
 
+/** On screen, or hidden only by the folded panel it is in, which opens when it
+ *  is gone to (lib/folds.ts): a row elsewhere out of sight is not a target. */
+const reachable = (e: HTMLElement) => e.offsetParent !== null || foldedPanelOf(e) != null;
+
 /** The row of `root` the texts name: a cell that says exactly one of them
  *  beats a row that mentions it in passing, and the first text beats the rest. */
 function findRow(root: ParentNode, needles: string[]): HTMLElement | null {
   const rows = Array.from(root.querySelectorAll<HTMLElement>('tr, li, [role="row"]')).filter(
-    (r) => !r.closest('thead') && r.offsetParent !== null,
+    (r) => !r.closest('thead') && reachable(r),
   );
   for (const n of needles) {
     let best: HTMLElement | null = null;
@@ -73,7 +78,7 @@ function findRow(root: ParentNode, needles: string[]): HTMLElement | null {
 function targetIn(scope: ParentNode, a: Arrival): HTMLElement | null {
   for (const k of a.keys ?? []) {
     const all = Array.from(scope.querySelectorAll<HTMLElement>(`[data-keys~="${k.replace(/["\\]/g, '\\$&')}"]`))
-      .filter((e) => e.offsetParent !== null);
+      .filter(reachable);
     const own = all.find((e) => !e.classList.contains('fold')) ?? all[0];
     if (own) return own;
   }
@@ -149,6 +154,15 @@ function arrive(a: Arrival) {
     const panel = panelOf(a);
     const scope = panel ?? (a.anchor || a.titled ? null : document.querySelector('main'));
     const row = scope ? targetIn(scope, a) : null;
+    // The panel it is in, folded on this page, opens first (lib/folds.ts) and
+    // is looked in again once it is drawn open: the page redraws the panel's
+    // classes as it opens, and would take the light off with them.
+    const folded = foldedPanelOf(row) ?? (panel?.matches('section.panel.folded') ? panel : null);
+    if (folded) {
+      openPanel(folded.id);
+      if (late < patience) window.setTimeout(tick, 120);
+      return;
+    }
     if (row) {
       if (openFold(row)) {
         window.setTimeout(tick, 150);

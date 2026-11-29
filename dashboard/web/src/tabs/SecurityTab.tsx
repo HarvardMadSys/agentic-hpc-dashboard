@@ -342,7 +342,7 @@ export function SecurityChecks({ P, cls }: { P: Panels; cls: Cls[] }) {
       header={
         <span
           className={`pill${flagged ? ' stale' : unchecked ? '' : ' ok'}`}
-          data-tip={`${fint(flagged)} found something · ${fint(checks.length - flagged - unchecked)} found none · ${fint(unchecked)} not checked`}
+          data-tip={`${fint(flagged)} found something · ${fint(checks.length - flagged - unchecked)} found none · ${fint(unchecked)} not checked; no check is a score, and none is weighed against another`}
         >
           {flagged ? `${fint(flagged)} flagged` : unchecked ? `${fint(unchecked)} not checked` : 'nothing flagged'}
         </span>
@@ -362,7 +362,6 @@ export function SecurityChecks({ P, cls }: { P: Panels; cls: Cls[] }) {
           );
         })}
       </ul>
-      <div className="attn-foot">no check is a score, and none is weighed against another</div>
     </Panel>
   );
 }
@@ -514,6 +513,9 @@ export function OutsideWrites({ P, cls }: { P: Panels; cls: Cls[] }) {
     <Panel
       title={OUTSIDE_TITLE}
       p={cas}
+      // what is behind the reach checks above it, as the sandbox panels are;
+      // open where what it would show is that the trees came without a reading
+      fold={!hasBody(cas) || ws != null}
       span
       empty={!agentOn || (ws != null && !writers.length)}
       emptyWhat={!agentOn ? OFF : 'no agent wrote outside its start folder in this window'}

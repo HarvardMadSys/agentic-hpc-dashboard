@@ -29,7 +29,8 @@
     "check:tabs": "node --test mock/check_tabs.mjs",
     "check:summary": "node --test mock/check_summary.mjs",
     "check:internal": "node --test mock/check_internal.mjs",
-    "check:ux": "node --test mock/check_ux.mjs"
+    "check:ux": "node --test mock/check_ux.mjs",
+    "check:folds": "node --test mock/check_folds.mjs"
   },
   "dependencies": {
     "react": "^19.2.8",
