@@ -52,12 +52,17 @@ export function useSections(
   }, [root, key]);
 
   /** Scroll to a section: it lands just under the sticky bar (styles.css),
-   *  opened if it was folded (lib/folds.ts). Its top is where it was. */
+   *  opened if it was folded (lib/folds.ts). A folded one opens first and is
+   *  gone to once it is drawn open: folded at the foot of a tab, the page is
+   *  too short to bring it up, and a scroll measured then stops where the
+   *  folded page ends, its body left below the screen. */
   const go = useCallback((id: string, behavior: ScrollBehavior = 'smooth') => {
     const el = document.getElementById(id);
     if (!el) return;
-    if (el.matches('section.panel.folded')) openPanel(id);
-    el.scrollIntoView({ behavior, block: 'start' });
+    const to = () => el.scrollIntoView({ behavior, block: 'start' });
+    if (!el.matches('section.panel.folded')) return to();
+    openPanel(id);
+    requestAnimationFrame(() => requestAnimationFrame(to));
   }, []);
 
   return { secs, go };

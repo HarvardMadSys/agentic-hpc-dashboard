@@ -174,7 +174,10 @@ test('on HPC the rules and the sessions start open, each class’s measures and 
 
 test('going to a folded panel opens it: "go to", a landing, a "see →"', () => {
   // "go to" and a landing -- `?tab=overview`, a Summary card's link (App.tsx) -- scroll through useSections().go
-  assert.match(source('components/SectionNav.tsx'), /if \(el\.matches\('section\.panel\.folded'\)\) openPanel\(id\);\s*el\.scrollIntoView/);
+  // opened first, and gone to once drawn open: scrolled at once, a folded panel at a tab's foot
+  // stopped where the folded page ended, its body below the screen
+  assert.match(source('components/SectionNav.tsx'),
+    /if \(!el\.matches\('section\.panel\.folded'\)\) return to\(\);\s*openPanel\(id\);\s*requestAnimationFrame\(\(\) => requestAnimationFrame\(to\)\);/);
   assert.match(source('App.tsx'), /if \(el\) goSec\(land\.sec, 'auto'\);/);
   const cites = source('lib/cites.ts');
   // a row hidden only by its folded panel is a target, and that panel opens before it is lit
